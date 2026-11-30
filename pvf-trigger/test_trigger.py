@@ -4,13 +4,13 @@ import json
 import os
 import subprocess
 import unittest
-from contextlib import redirect_stderr
+from contextlib import redirect_stderr, redirect_stdout
 from io import StringIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import call, patch
 
-from trigger import TriggerError, WorkflowInputs, main, trigger_pvf
+from trigger import TriggerError, WorkflowInputs, dispatch_workflow, main, trigger_pvf
 
 
 REPO = "owner/analyzer"
@@ -124,6 +124,37 @@ class TriggerPvfTests(unittest.TestCase):
         with self.assertRaisesRegex(TriggerError, "target-ref is required for cross-repo dispatch to owner/host"):
             trigger_pvf(WorkflowInputs(REPO, "42", executable_artifact="native", target_repo="owner/host"))
         self.assertEqual(self.gh.call_count, 3)
+
+    def test_checks_workflow_at_dispatch_ref_before_forwarding_extra_flags(self) -> None:
+        inputs = WorkflowInputs(
+            REPO, "42", target_repo="owner/host", target_ref="master", dispatch_token="dispatch-token",
+            extra_tokens='["java","--fast","--"]',
+        )
+        flag = 'extra-flags=["--fast"]'
+        missing = "::warning::Target workflow does not declare extra-flags. Dispatching without the extra flags.\n"
+        unverified = "::warning::Could not verify extra-flags support. Dispatching with the extra flags.\n"
+        for source, expected, warning in (
+            ("on:\n  workflow_dispatch:\n    inputs:\n      extra-flags:\n        type: string", [flag], ""),
+            ("'on': {workflow_dispatch: {inputs: {extra-flags: {}}}}", [flag], ""),
+            ("on: workflow_dispatch", [], missing),
+            ("on: {workflow_call: {inputs: {extra-flags: {}}}}", [], missing),
+            ("on: [", [flag], unverified),
+            ("name: Missing on", [flag], unverified),
+            (subprocess.CalledProcessError(1, "gh workflow view"), [flag], unverified),
+        ):
+            with self.subTest(source=source), redirect_stdout(StringIO()) as output:
+                self.gh.reset_mock()
+                self.gh.side_effect = [source, "Dispatched\n"]
+
+                dispatch_workflow(inputs, "feature/pvf", "Title", {"candidate-version": "1.2.3"})
+
+                self.assertEqual(self.gh.call_args_list[0], call(
+                    "workflow", "view", "performance-validation.yml", "--repo", "owner/host",
+                    "--ref", "master", "--yaml", token="dispatch-token",
+                ))
+                fields = self.gh.call_args.args
+                self.assertEqual([field for field in fields if field.startswith("extra-flags=")], expected)
+                self.assertEqual(output.getvalue(), warning)
 
     def test_cli_writes_dispatch_failure_as_single_line_output(self) -> None:
         self.gh.side_effect = [

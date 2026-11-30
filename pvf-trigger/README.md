@@ -16,6 +16,11 @@ full mode. Rule filters work in either mode, for example `/pvf S123` or `/pvf fu
 The action always forwards the parsed mode as `-f mode=light` or `-f mode=full`;
 the host workflow must declare a `mode` input and forward it to PVF.
 
+Options starting with `--` that the parser leaves unconsumed are sent as a JSON array in
+`extra-flags`. With flags present, the action checks the workflow at the dispatch ref. If the
+input is absent, it logs a warning and omits it. If inspection fails, it logs a warning and
+tries dispatching with the input. A command without extra flags skips inspection.
+
 ## Feedback on the comment
 
 On a successful dispatch the triggering comment is reacted to with 👀. Otherwise the action replies on

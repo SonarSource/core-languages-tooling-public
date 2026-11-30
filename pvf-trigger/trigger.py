@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from time import sleep
-
+import yaml
 
 PERMISSION_RANK = {"read": 1, "write": 2, "admin": 3}
 DEFAULT_TARGET_WORKFLOW = "performance-validation.yml"
@@ -31,6 +31,7 @@ class WorkflowInputs:
     use_fast_run: str = ""
     required_permission: str = ""
     comment_author: str = ""
+    extra_tokens: str = "[]"
 
 
 class TriggerError(Exception):
@@ -96,8 +97,8 @@ def find_executable_run(inputs: WorkflowInputs, head_sha: str, run_ids: list[str
         except (subprocess.CalledProcessError, json.JSONDecodeError, KeyError):
             continue
         if any(
-            artifact.get("name") == inputs.executable_artifact and artifact.get("expired") is False
-            for artifact in artifacts
+                artifact.get("name") == inputs.executable_artifact and artifact.get("expired") is False
+                for artifact in artifacts
         ):
             return run_id
     raise TriggerError(f"No {inputs.executable_artifact} artifact for {head_sha}; wait for Build to finish")
@@ -122,8 +123,19 @@ def read_candidate_version(inputs: WorkflowInputs, head_sha: str, run_ids: list[
     raise TriggerError(f"No candidate-version artifact for {head_sha}; wait for Build to finish")
 
 
+def workflow_declares_parameter(source: str, parameter: str) -> bool:
+    # BaseLoader keeps the unquoted workflow key "on" as a string.
+    workflow = yaml.load(source, Loader=yaml.BaseLoader)
+    if not isinstance(workflow, dict) or "on" not in workflow:
+        raise ValueError("Expected a workflow with an on key")
+    events = workflow["on"]
+    dispatch = events.get("workflow_dispatch") if isinstance(events, dict) else None
+    inputs = dispatch.get("inputs") if isinstance(dispatch, dict) else None
+    return isinstance(inputs, dict) and parameter in inputs
+
+
 def dispatch_workflow(
-    inputs: WorkflowInputs, head_ref: str, title: str, candidate: dict[str, str],
+        inputs: WorkflowInputs, head_ref: str, title: str, candidate: dict[str, str],
 ) -> str:
     repository = inputs.target_repo or inputs.repository
     workflow = inputs.target_workflow or DEFAULT_TARGET_WORKFLOW
@@ -146,6 +158,22 @@ def dispatch_workflow(
         fields["baseline-version"] = inputs.baseline_version
     if inputs.use_fast_run:
         fields["use-fast-run"] = inputs.use_fast_run
+
+    flags = [token for token in json.loads(inputs.extra_tokens) if token.startswith("--") and len(token) > 2]
+    if flags:
+        try:
+            source = run_gh(
+                "workflow", "view", workflow, "--repo", repository, "--ref", ref, "--yaml",
+                token=inputs.dispatch_token,
+            )
+            declares_flags = workflow_declares_parameter(source, "extra-flags")
+        except (subprocess.CalledProcessError, OSError, ValueError, yaml.YAMLError):
+            print("::warning::Could not verify extra-flags support. Dispatching with the extra flags.")
+            declares_flags = True
+        if declares_flags:
+            fields["extra-flags"] = json.dumps(flags, ensure_ascii=False, separators=(",", ":"))
+        else:
+            print("::warning::Target workflow does not declare extra-flags. Dispatching without the extra flags.")
 
     args = ["workflow", "run", workflow, "--repo", repository, "--ref", ref]
     for name, value in fields.items():
@@ -182,6 +210,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--pr-number", required=True)
     parser.add_argument("--rules-request", default="")
     parser.add_argument("--mode", default="")
+    parser.add_argument("--extra-tokens", default="[]")
     parser.add_argument("--build-workflow", default="build.yml")
     parser.add_argument("--executable-artifact", default="")
     parser.add_argument("--target-repo", default="")

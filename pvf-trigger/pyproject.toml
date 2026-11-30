@@ -3,9 +3,17 @@ name = "pvf-trigger"
 version = "0.1.0"
 description = "Resolve a pull request's build candidate and trigger the performance validation workflow"
 requires-python = ">=3.10"
-dependencies = []
+dependencies = ["PyYAML==6.0.3"]
 
 [tool.uv]
 package = false
 required-version = ">=0.13"
 exclude-newer = "5 days"
+
+[tool.uv.sources]
+pyyaml = { index = "pypi" }
+
+[[tool.uv.index]]
+name = "pypi"
+url = "https://pypi.org/simple"
+explicit = true

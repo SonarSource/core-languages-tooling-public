@@ -75,6 +75,7 @@ runs:
         PR_NUMBER: ${{ inputs.pr-number }}
         RULES_REQUEST: ${{ steps.pvf.outputs.rules-request }}
         MODE: ${{ steps.pvf.outputs.mode }}
+        EXTRA_TOKENS: ${{ steps.pvf.outputs.languages }}
         BUILD_WORKFLOW: ${{ inputs.build-workflow }}
         EXECUTABLE_ARTIFACT: ${{ inputs.executable-artifact }}
         TARGET_REPO: ${{ inputs.target-repo }}
@@ -91,6 +92,7 @@ runs:
           --pr-number="$PR_NUMBER" \
           --rules-request="$RULES_REQUEST" \
           --mode "$MODE" \
+          --extra-tokens="$EXTRA_TOKENS" \
           --build-workflow="$BUILD_WORKFLOW" \
           --executable-artifact="$EXECUTABLE_ARTIFACT" \
           --target-repo="$TARGET_REPO" \
