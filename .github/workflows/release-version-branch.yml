@@ -1,0 +1,66 @@
+name: Release version branch
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version branch number (1 for v1)
+        type: string
+        required: true
+        default: "1"
+
+jobs:
+  release:
+    if: github.ref == 'refs/heads/master'
+    runs-on: sonar-xs
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Check out master
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/heads/master
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Check version branch
+        id: target
+        shell: bash
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          if [[ ! "$VERSION" =~ ^[1-9][0-9]*$ ]]; then
+            echo "::error::Version must be a positive integer."
+            exit 1
+          fi
+
+          branch="v$VERSION"
+          target_ref="refs/remotes/origin/$branch"
+          if ! git show-ref --verify --quiet "$target_ref"; then
+            echo "::error::Version branch $branch does not exist."
+            exit 1
+          fi
+
+          if ! git merge-base --is-ancestor "$target_ref" HEAD; then
+            echo "::error::$branch has commits outside master. Break glass to clean up the branch history before retrying."
+            exit 1
+          fi
+
+          printf 'branch=%s\n' "$branch" >> "$GITHUB_OUTPUT"
+
+      - name: Get release token from Vault
+        id: secrets
+        uses: SonarSource/vault-action-wrapper@v3
+        with:
+          secrets: |
+            development/github/token/{REPO_OWNER_NAME_DASH}-release-branch token | RELEASE_TOKEN;
+
+      - name: Push master to version branch
+        shell: bash
+        env:
+          GH_TOKEN: ${{ fromJSON(steps.secrets.outputs.vault).RELEASE_TOKEN }}
+          TARGET_BRANCH: ${{ steps.target.outputs.branch }}
+        run: |
+          git -c credential.helper= -c 'credential.helper=!gh auth git-credential' \
+            push origin "HEAD:refs/heads/$TARGET_BRANCH"
