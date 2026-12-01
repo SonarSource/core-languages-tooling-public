@@ -37,17 +37,45 @@ jobs:
 
           branch="v$VERSION"
           target_ref="refs/remotes/origin/$branch"
-          if ! git show-ref --verify --quiet "$target_ref"; then
+          if ! expected_tip=$(git show-ref --hash --verify "$target_ref"); then
             echo "::error::Version branch $branch does not exist."
             exit 1
           fi
 
-          if ! git merge-base --is-ancestor "$target_ref" HEAD; then
-            echo "::error::$branch has commits outside master. Break glass to clean up the branch history before retrying."
-            exit 1
-          fi
+          printf 'branch=%s\nexpected_tip=%s\n' "$branch" "$expected_tip" >> "$GITHUB_OUTPUT"
 
-          printf 'branch=%s\n' "$branch" >> "$GITHUB_OUTPUT"
+      - name: Pin same-repository action references
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          import re
+          import subprocess
+
+          repository = re.escape(os.environ["GITHUB_REPOSITORY"].encode())
+          release_sha = subprocess.check_output(["git", "rev-parse", "HEAD"]).strip()
+          reference = re.compile(
+              rb"^([ \t]*(?:-[ \t]+)?uses[ \t]*:[ \t]*(?P<quote>['\"]?)"
+              rb"(?i:" + repository + rb")(?:/[^ \t\r\n@'\"#]+)?)"
+              rb"@master(?=(?P=quote)(?:[ \t]+#[^\r\n]*|[ \t]*)\r?$)",
+              re.MULTILINE,
+          )
+          filenames = subprocess.check_output(["git", "ls-files", "-z", "--", "*.yml", "*.yaml"])
+          for filename in filenames.split(b"\0")[:-1]:
+              path = Path(os.fsdecode(filename))
+              original = path.read_bytes()
+              pinned = reference.sub(lambda match: match[1] + b"@" + release_sha, original)
+              if pinned != original:
+                  path.write_bytes(pinned)
+          PY
+
+          git add -u -- '*.yml' '*.yaml'
+          if ! git diff --cached --quiet; then
+            git -c user.name='github-actions[bot]' \
+              -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+              commit -m "Pin internal action references"
+          fi
 
       - name: Get release token from Vault
         id: secrets
@@ -56,11 +84,13 @@ jobs:
           secrets: |
             development/github/token/{REPO_OWNER_NAME_DASH}-release-branch token | RELEASE_TOKEN;
 
-      - name: Push master to version branch
+      - name: Push release to version branch
         shell: bash
         env:
           GH_TOKEN: ${{ fromJSON(steps.secrets.outputs.vault).RELEASE_TOKEN }}
           TARGET_BRANCH: ${{ steps.target.outputs.branch }}
+          EXPECTED_TIP: ${{ steps.target.outputs.expected_tip }}
         run: |
+          target_ref="refs/heads/$TARGET_BRANCH"
           git -c credential.helper= -c 'credential.helper=!gh auth git-credential' \
-            push origin "HEAD:refs/heads/$TARGET_BRANCH"
+            push --force-with-lease="$target_ref:$EXPECTED_TIP" origin "HEAD:$target_ref"
