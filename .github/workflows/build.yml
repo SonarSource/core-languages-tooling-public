@@ -58,6 +58,10 @@ jobs:
           cd pvf-comment
           python3 -m unittest discover -v -s . -p "test_pvf_comment_parser.py"
 
+      - name: Run pvf-trigger unit tests
+        working-directory: pvf-trigger
+        run: uv run --locked python -m unittest discover -v
+
       - name: Run ruling-update-and-notify unit tests
         run: |
           cd ruling-update-and-notify

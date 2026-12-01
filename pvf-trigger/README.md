@@ -61,3 +61,14 @@ can post the dashboard link back onto the analyzer PR.
 - **Executable-artifact model (`executable-artifact` set):** the build workflow must upload an artifact
   with that name; the host workflow downloads it by run id (the action forwards `uploaded-executable-run-id`
   and `executable-artifact` instead of `candidate-version`).
+
+## Development
+
+Run these commands from `pvf-trigger/`.
+
+```sh
+uv run --locked pvf-trigger --help
+uv run --locked python -m unittest discover -v
+```
+
+Use `uv add <package>` to add a runtime dependency and commit both `pyproject.toml` and `uv.lock`.

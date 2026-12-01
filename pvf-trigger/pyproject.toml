@@ -1,0 +1,11 @@
+[project]
+name = "pvf-trigger"
+version = "0.1.0"
+description = "Resolve a pull request's build candidate and trigger the performance validation workflow"
+requires-python = ">=3.10"
+dependencies = []
+
+[tool.uv]
+package = false
+required-version = ">=0.13"
+exclude-newer = "5 days"
