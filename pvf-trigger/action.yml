@@ -59,13 +59,6 @@ runs:
         comment: ${{ inputs.comment }}
         rule-prefixes: ${{ inputs.rule-prefixes }}
 
-    - name: Install uv
-      if: steps.pvf.outputs.found == 'true'
-      uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
-      with:
-        version: '0.13.8'
-        enable-cache: false
-
     - name: Trigger performance validation
       id: trigger
       if: steps.pvf.outputs.found == 'true'
@@ -86,7 +79,7 @@ runs:
         REQUIRED_PERMISSION: ${{ inputs.required-permission }}
         COMMENT_AUTHOR: ${{ github.event.comment.user.login }}
       run: |
-        uv run --locked --project "$GITHUB_ACTION_PATH" python "$GITHUB_ACTION_PATH/trigger.py" \
+        python3 "$GITHUB_ACTION_PATH/trigger.py" \
           --repository="$GITHUB_REPOSITORY" \
           --pr-number="$PR_NUMBER" \
           --rules-request="$RULES_REQUEST" \

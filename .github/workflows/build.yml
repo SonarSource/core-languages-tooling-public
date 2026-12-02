@@ -60,7 +60,7 @@ jobs:
 
       - name: Run pvf-trigger unit tests
         working-directory: pvf-trigger
-        run: uv run --locked python -m unittest discover -v
+        run: python3 -m unittest discover -v
 
       - name: Run ruling-update-and-notify unit tests
         run: |

@@ -93,7 +93,8 @@ def find_executable_run(inputs: WorkflowInputs, head_sha: str, run_ids: list[str
         endpoint = f"repos/{inputs.repository}/actions/runs/{run_id}/artifacts?per_page=100"
         try:
             artifacts = json.loads(run_gh("api", endpoint))["artifacts"]
-        except (subprocess.CalledProcessError, json.JSONDecodeError, KeyError):
+        except Exception:
+            # If anything fails when retrieving the artifact, just skip it
             continue
         if any(
             artifact.get("name") == inputs.executable_artifact and artifact.get("expired") is False
@@ -177,26 +178,28 @@ def trigger_pvf(inputs: WorkflowInputs) -> str:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Resolve the PR's build candidate and dispatch PVF.")
+    parser = argparse.ArgumentParser(description="Resolve the PR's build candidate and dispatch PVF.",
+                                     argument_default=argparse.SUPPRESS)
     parser.add_argument("--repository", required=True)
     parser.add_argument("--pr-number", required=True)
-    parser.add_argument("--rules-request", default="")
-    parser.add_argument("--mode", default="")
-    parser.add_argument("--build-workflow", default="build.yml")
-    parser.add_argument("--executable-artifact", default="")
-    parser.add_argument("--target-repo", default="")
-    parser.add_argument("--target-ref", default="")
-    parser.add_argument("--target-workflow", default=DEFAULT_TARGET_WORKFLOW)
-    parser.add_argument("--baseline-version", default="")
-    parser.add_argument("--use-fast-run", default="")
-    parser.add_argument("--required-permission", default="")
-    parser.add_argument("--comment-author", default="")
+    parser.add_argument("--rules-request")
+    parser.add_argument("--mode")
+    parser.add_argument("--build-workflow")
+    parser.add_argument("--executable-artifact")
+    parser.add_argument("--target-repo")
+    parser.add_argument("--target-ref")
+    parser.add_argument("--target-workflow")
+    parser.add_argument("--baseline-version")
+    parser.add_argument("--use-fast-run")
+    parser.add_argument("--required-permission")
+    parser.add_argument("--comment-author")
     args = parser.parse_args(argv)
     inputs = WorkflowInputs(**vars(args), dispatch_token=os.environ.get("DISPATCH_TOKEN", ""))
 
     try:
         output = trigger_pvf(inputs)
-    except (TriggerError, OSError, ValueError) as error:
+    except Exception as error:
+    # We want to catch any exception to surface them to the user
         reason = " ".join(str(error).splitlines())
         print(reason, file=sys.stderr)
         if github_output := os.environ.get("GITHUB_OUTPUT"):
