@@ -67,8 +67,6 @@ can post the dashboard link back onto the analyzer PR.
 Run these commands from `pvf-trigger/`.
 
 ```sh
-uv run --locked pvf-trigger --help
-uv run --locked python -m unittest discover -v
+python trigger.py --help
+python -m unittest discover -v
 ```
-
-Use `uv add <package>` to add a runtime dependency and commit both `pyproject.toml` and `uv.lock`.
