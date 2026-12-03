@@ -54,7 +54,7 @@ runs:
   steps:
     - name: Parse /pvf comment
       id: pvf
-      uses: SonarSource/core-languages-tooling-public/pvf-comment@master
+      uses: SonarSource/core-languages-tooling-public/pvf-comment@v1
       with:
         comment: ${{ inputs.comment }}
         rule-prefixes: ${{ inputs.rule-prefixes }}

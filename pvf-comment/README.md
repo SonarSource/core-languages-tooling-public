@@ -7,7 +7,7 @@ Parse `/pvf` activation comments from PR text into GitHub Action outputs.
 ```yaml
 - name: Parse /pvf comment
   id: pvf
-  uses: SonarSource/core-languages-tooling-public/pvf-comment@master
+  uses: SonarSource/core-languages-tooling-public/pvf-comment@v1
   with:
     comment: ${{ github.event.comment.body }}
 ```

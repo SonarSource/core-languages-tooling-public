@@ -49,7 +49,7 @@ jobs:
 
       - name: Prepare ruling artifact
         if: ${{ always() && steps.ruling.outcome == 'failure' }}
-        uses: SonarSource/core-languages-tooling-public/prepare-ruling-artifact@master
+        uses: SonarSource/core-languages-tooling-public/prepare-ruling-artifact@v1
 
   ruling-update-notify:
     needs: ruling
@@ -67,7 +67,7 @@ jobs:
           fetch-depth: 0
 
       - name: Update ruling and notify
-        uses: SonarSource/core-languages-tooling-public/ruling-update-and-notify@master
+        uses: SonarSource/core-languages-tooling-public/ruling-update-and-notify@v1
         with:
           ruling-failed: ${{ needs.ruling.outputs.ruling-failed }}
 ```

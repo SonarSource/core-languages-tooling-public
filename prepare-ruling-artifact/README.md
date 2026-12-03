@@ -41,7 +41,7 @@ This action uploads those files for `ruling-update-and-notify` to consume later.
 - name: Prepare ruling artifact
   id: prepare-ruling-artifact
   if: ${{ steps.ruling.outcome == 'failure' }}
-  uses: SonarSource/core-languages-tooling-public/prepare-ruling-artifact@master
+  uses: SonarSource/core-languages-tooling-public/prepare-ruling-artifact@v1
   with:
     artifact-name: actual_${{ matrix.projects }}
 - name: Fail on ruling test failure
@@ -64,7 +64,7 @@ Use `artifact-url` to point to the exact uploaded artifact in diagnostic message
 - name: Prepare ruling artifact
   id: prepare-ruling-artifact
   if: ${{ steps.ruling.outcome == 'failure' }}
-  uses: SonarSource/core-languages-tooling-public/prepare-ruling-artifact@master
+  uses: SonarSource/core-languages-tooling-public/prepare-ruling-artifact@v1
 - name: Fail on ruling test failure
   if: ${{ !cancelled() && steps.ruling.outcome == 'failure' && steps.prepare-ruling-artifact.outcome == 'success' }}
   env:
