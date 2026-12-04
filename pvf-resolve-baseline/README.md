@@ -68,7 +68,7 @@ resolve_baseline:
     baseline-sha: ${{ steps.resolve.outputs.baseline-sha }}
   steps:
     - id: resolve
-      uses: SonarSource/core-languages-tooling-public/pvf-resolve-baseline@master
+      uses: SonarSource/core-languages-tooling-public/pvf-resolve-baseline@v1
       with:
         previous-sha: ${{ github.event.before }}
         publication-job: Prepare PVF

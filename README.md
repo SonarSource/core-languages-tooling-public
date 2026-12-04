@@ -18,3 +18,12 @@ Development tooling owned by the Analysis Platform squad — For artifacts acces
 
 - **[ruling-diff-comment](ruling-diff-comment#previewing-real-ruling-changes-locally)** - Previews ruling JSON and SARIF diff comments from an analyzer checkout without GitHub credentials
 - **[ruling_diff_enhancer](ruling-diff-comment/ruling_diff_enhancer)** - Uses local rule metadata and the OpenAI client through Portkey to triage ruling diff examples
+
+## Release branches
+
+This repository uses protected version branches such as `v1` to control when changes on `master` roll out. Each version branch points to the commit from `master` that was last released to it.
+
+To release to a version branch, first make sure any `uses:`references back to this repository on `master` point to that version branch. For example, if one action calls another action in this repository, use `@v1` when releasing to `v1`.
+
+Then, run the **Release version branch** workflow from `master` and enter the target branch name. The workflow fast-forwards that branch to `master`.
+
