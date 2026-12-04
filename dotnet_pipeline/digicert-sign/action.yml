@@ -74,7 +74,7 @@ runs:
 
     - name: Resolve file patterns
       id: glob
-      uses: tj-actions/glob@2deae40528141fc53131606d56b4e4ce2a486b29 # v22.0.2
+      uses: step-security/tj-actions-glob@4f3f0d3a25149cc6af5c6661f84a5fd5fb764d8e # v22.0.2
       with:
         files: ${{ inputs.files }}
         separator: "\n"
