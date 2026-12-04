@@ -24,7 +24,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Check version branch
+      - name: Check release branch
         id: target
         shell: bash
         env:
