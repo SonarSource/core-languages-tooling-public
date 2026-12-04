@@ -3,8 +3,8 @@ name: Release version branch
 on:
   workflow_dispatch:
     inputs:
-      version:
-        description: Existing release branch name such as v1 or v1.1
+      branch:
+        description: Release branch name such as v1
         type: string
         required: true
         default: "v1"
@@ -28,21 +28,16 @@ jobs:
         id: target
         shell: bash
         env:
-          TARGET_BRANCH: ${{ inputs.version }}
+          TARGET_BRANCH: ${{ inputs.branch }}
         run: |
-          if [[ ! "$TARGET_BRANCH" =~ ^v[1-9][0-9]*(\.[0-9]+)*$ ]]; then
-            echo "::error::Enter a release branch name such as v1."
-            exit 1
-          fi
-
           target_ref="refs/remotes/origin/$TARGET_BRANCH"
           if ! git show-ref --verify --quiet "$target_ref"; then
-            echo "::error::Version branch $TARGET_BRANCH does not exist. Make sure the name is correct or create it manually."
+            echo "::error::Release branch $TARGET_BRANCH does not exist. Make sure the name is correct or create it manually."
             exit 1
           fi
 
           if ! git merge-base --is-ancestor "$target_ref" HEAD; then
-            echo "::error::Version branch $TARGET_BRANCH has commits outside master."
+            echo "::error::Release branch $TARGET_BRANCH has commits outside master."
             git --no-pager log --oneline "HEAD..$target_ref"
             exit 1
           fi
@@ -56,7 +51,7 @@ jobs:
           secrets: |
             development/github/token/{REPO_OWNER_NAME_DASH}-release-branch token | RELEASE_TOKEN;
 
-      - name: Push master to version branch
+      - name: Push master to release branch
         shell: bash
         env:
           GH_TOKEN: ${{ fromJSON(steps.secrets.outputs.vault).RELEASE_TOKEN }}
