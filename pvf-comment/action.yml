@@ -26,6 +26,9 @@ outputs:
   mode:
     description: 'PVF execution mode: light by default, full when the full flag is present'
     value: ${{ steps.parse.outputs.mode }}
+  params:
+    description: 'JSON object of the scanner properties given after --params, {} when there are none'
+    value: ${{ steps.parse.outputs.params }}
 
 runs:
   using: 'composite'

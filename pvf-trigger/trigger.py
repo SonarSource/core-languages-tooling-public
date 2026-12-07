@@ -13,6 +13,7 @@ from time import sleep
 
 PERMISSION_RANK = {"read": 1, "write": 2, "admin": 3}
 DEFAULT_TARGET_WORKFLOW = "performance-validation.yml"
+NO_SCANNER_PROPERTIES = "", "{}"
 
 
 @dataclass(frozen=True)
@@ -31,6 +32,7 @@ class WorkflowInputs:
     use_fast_run: str = ""
     required_permission: str = ""
     comment_author: str = ""
+    extra_scanner_properties: str = ""
 
 
 class TriggerError(Exception):
@@ -147,6 +149,8 @@ def dispatch_workflow(
         fields["baseline-version"] = inputs.baseline_version
     if inputs.use_fast_run:
         fields["use-fast-run"] = inputs.use_fast_run
+    if inputs.extra_scanner_properties.strip() not in NO_SCANNER_PROPERTIES:
+        fields["extra-scanner-properties"] = inputs.extra_scanner_properties
 
     args = ["workflow", "run", workflow, "--repo", repository, "--ref", ref]
     for name, value in fields.items():
@@ -193,6 +197,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--use-fast-run")
     parser.add_argument("--required-permission")
     parser.add_argument("--comment-author")
+    parser.add_argument("--extra-scanner-properties")
     args = parser.parse_args(argv)
     inputs = WorkflowInputs(**vars(args), dispatch_token=os.environ.get("DISPATCH_TOKEN", ""))
 

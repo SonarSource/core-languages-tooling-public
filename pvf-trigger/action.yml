@@ -78,6 +78,7 @@ runs:
         USE_FAST_RUN: ${{ inputs.use-fast-run }}
         REQUIRED_PERMISSION: ${{ inputs.required-permission }}
         COMMENT_AUTHOR: ${{ github.event.comment.user.login }}
+        EXTRA_SCANNER_PROPERTIES: ${{ steps.pvf.outputs.params }}
       run: |
         python3 "$GITHUB_ACTION_PATH/trigger.py" \
           --repository="$GITHUB_REPOSITORY" \
@@ -92,7 +93,8 @@ runs:
           --baseline-version="$BASELINE_VERSION" \
           --use-fast-run="$USE_FAST_RUN" \
           --required-permission="$REQUIRED_PERMISSION" \
-          --comment-author="$COMMENT_AUTHOR"
+          --comment-author="$COMMENT_AUTHOR" \
+          --extra-scanner-properties="$EXTRA_SCANNER_PROPERTIES"
 
     - name: Acknowledge the /pvf comment
       if: steps.pvf.outputs.found == 'true'

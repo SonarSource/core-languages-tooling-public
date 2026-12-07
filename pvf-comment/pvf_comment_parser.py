@@ -2,6 +2,7 @@ import argparse
 import json
 import os
 import re
+import shlex
 
 from pvf_comment_payload import PvfCommentPayload
 
@@ -10,6 +11,8 @@ SEPARATORS = ' ', ',', '\t'
 ALL = "ALL", "all", '*'
 FPS = "FPS", "fps"
 FULL = "FULL", "full"
+PARAMS_FLAG = "--params"
+PARAMS_FLAG_PATTERN = re.compile(rf"(?:^|[ \t]){re.escape(PARAMS_FLAG)}(?=[ \t]|$)")
 
 
 def main():
@@ -22,8 +25,9 @@ def main():
 
     rule_prefixes = [p for p in args.rule_prefixes.split() if p]
     for line in args.comment.splitlines():
-        if (extracted := _extract_pvf_payload(line)) is not None:
-            payload = _parse_payload(extracted, rule_prefixes)
+        command, params_text = _split_params(line)
+        if (extracted := _extract_pvf_payload(command)) is not None:
+            payload = _parse_payload(extracted, rule_prefixes, _parse_params(params_text))
             print(payload)
             _write_github_outputs(payload, output_path)
             return
@@ -50,7 +54,46 @@ def _extract_pvf_payload(line: str) -> list[str] | None:
     return None
 
 
-def _parse_payload(payload: list[str], rule_prefixes: list[str]) -> PvfCommentPayload:
+def _split_params(line: str) -> tuple[str, str]:
+    """
+    Split a line at the ``--params`` flag.
+    :param line: One line of PR description or comment text.
+    :return: The text before the flag and the raw text after it; the second part is empty without the flag.
+    """
+    match = PARAMS_FLAG_PATTERN.search(line)
+    if match is None:
+        return line, ""
+    return line[:match.start()], line[match.end():]
+
+
+def _parse_params(text: str) -> dict[str, str]:
+    """
+    Parse space-separated ``key=value`` scanner properties; a bare ``key`` means ``key=true``.
+    Quotes group a value that contains spaces and backslashes are kept as they are, so regular
+    expressions survive. Unbalanced quotes fall back to splitting on whitespace.
+    :param text: Raw text after ``--params``.
+    :return: Properties in input order; a repeated key keeps its last value.
+    """
+    lexer = shlex.shlex(text, posix=True)
+    lexer.whitespace_split = True
+    lexer.escape = ""
+    lexer.commenters = ""
+    try:
+        tokens = list(lexer)
+    except ValueError:
+        tokens = text.split()
+
+    params: dict[str, str] = {}
+    for token in tokens:
+        key, separator, value = token.partition("=")
+        if key:
+            params[key] = value if separator else "true"
+    return params
+
+
+def _parse_payload(
+    payload: list[str], rule_prefixes: list[str], params: dict[str, str] | None = None,
+) -> PvfCommentPayload:
     def has_flag(matchers: tuple[str]) -> bool:
         return any(t in matchers for t in payload)
 
@@ -80,7 +123,8 @@ def _parse_payload(payload: list[str], rule_prefixes: list[str]) -> PvfCommentPa
         languages=languages,
         fps=fps,
         all_flag=all_flag,
-        light_mode=is_light_mode
+        light_mode=is_light_mode,
+        params=params or {},
     )
 
 
@@ -100,6 +144,7 @@ def _write_github_outputs(payload: PvfCommentPayload | None, output_path: str | 
             handle.write("fps=false\n")
             handle.write("languages=[]\n")
             handle.write("mode=light\n")
+            handle.write("params={}\n")
             return
 
         rules_request = "" if payload.all_flag or not payload.rules else ",".join(payload.rules)
@@ -109,6 +154,7 @@ def _write_github_outputs(payload: PvfCommentPayload | None, output_path: str | 
         handle.write(f"fps={'true' if payload.fps else 'false'}\n")
         handle.write(f"languages={languages_json}\n")
         handle.write(f"mode={'light' if payload.light_mode else 'full'}\n")
+        handle.write(f"params={json.dumps(payload.params, separators=(',', ':'))}\n")
 
 
 if __name__ == '__main__':
