@@ -101,6 +101,34 @@ class TriggerPvfTests(unittest.TestCase):
                  token="dispatch-token", merge_output=True),
         ])
 
+    def test_forwards_extra_scanner_properties_only_when_present(self) -> None:
+        def gh(*args, **kwargs):
+            if args == PULL_CALL.args:
+                return PULL
+            if args[0] == "api":
+                return "100\n"
+            if args[:2] == ("run", "download"):
+                (Path(args[-1]) / "candidate-version.txt").write_text("1.2.3", encoding="utf-8")
+                return ""
+            return "Dispatched\n"
+
+        self.gh.side_effect = gh
+        properties = '{"sonar.java.internal.semsitter.enabled":"true","a":"x y"}'
+
+        # The parser reports an empty object when /pvf has no --params, so hosts that do not declare the input still work
+        for value in ("", "{}", " {} "):
+            with self.subTest(value=value):
+                trigger_pvf(WorkflowInputs(REPO, "42", extra_scanner_properties=value))
+                self.assertNotIn("extra-scanner-properties=", " ".join(self.gh.call_args.args))
+
+        trigger_pvf(WorkflowInputs(REPO, "42", extra_scanner_properties=properties))
+        self.gh.assert_called_with(
+            "workflow", "run", "performance-validation.yml", "--repo", REPO, "--ref", "feature/pvf",
+            "-f", "candidate-version=1.2.3", "-f", "rules-request=", "-f", "mode=",
+            "-f", "pr-number=42", "-f", "run-description=Faster checks: S123",
+            "-f", f"extra-scanner-properties={properties}", token="", merge_output=True,
+        )
+
     def test_denies_commenter_without_required_permission(self) -> None:
         self.gh.return_value = "read\n"
         with self.assertRaisesRegex(TriggerError, "/pvf needs write access .* alice has read access"):

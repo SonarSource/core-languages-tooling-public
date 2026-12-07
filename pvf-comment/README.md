@@ -51,6 +51,22 @@ rules, requests all rules. Other flag casing is treated as language tokens.
 For example, `/pvf` requests all rules in light mode, `/pvf full` requests all
 rules in full mode, and `/pvf full S123` requests only `S123` in full mode.
 
+## Analyzer parameters
+
+Everything after a standalone `--params` on the `/pvf` line is read as scanner properties,
+separated by spaces. `key=value` sets a property and a bare `key` means `key=true`. Quotes group
+a value that contains spaces, and backslashes are kept as typed so regular expressions work.
+Tokens after `--params` are never read as rules, `full`, `fps` or languages, so write those
+before it. A repeated key keeps its last value. Unbalanced quotes fall back to splitting on
+spaces. Only the `/pvf` line is read.
+
+```
+/pvf S123 full --params sonar.java.internal.semsitter.enabled sonar.java.internal.semsitter.fullSources="path/to/sources"
+```
+
+produces `rules-request=S123`, `mode=full` and
+`params={"sonar.java.internal.semsitter.enabled":"true","sonar.java.internal.semsitter.fullSources":"path/to/sources"}`.
+
 ## Outputs
 
 | Output | Description |
@@ -60,6 +76,7 @@ rules in full mode, and `/pvf full S123` requests only `S123` in full mode.
 | `fps` | Whether the `fps` flag was present |
 | `languages` | JSON array of language tokens from the comment |
 | `mode` | `light` by default, or `full` when the `full` or `FULL` flag is present |
+| `params` | JSON object of the properties given after `--params`; `{}` when there are none |
 
 ## Requirements
 

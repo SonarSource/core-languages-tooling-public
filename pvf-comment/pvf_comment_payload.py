@@ -1,4 +1,4 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 
 @dataclass
@@ -8,3 +8,4 @@ class PvfCommentPayload:
     fps: bool
     all_flag: bool
     light_mode: bool
+    params: dict[str, str] = field(default_factory=dict)

@@ -9,7 +9,7 @@ MODULE_DIR = pathlib.Path(__file__).parent
 if str(MODULE_DIR) not in sys.path:
     sys.path.insert(0, str(MODULE_DIR))
 
-from pvf_comment_parser import _extract_pvf_payload, _parse_payload, main
+from pvf_comment_parser import _extract_pvf_payload, _parse_params, _parse_payload, _split_params, main
 
 
 class PvfCommentParserTest(unittest.TestCase):
@@ -131,7 +131,7 @@ class PvfCommentParserTest(unittest.TestCase):
                 self.assertEqual(
                     output_path.read_text(encoding="utf-8"),
                     f"found=true\nrules-request={expected_rules}\nfps=false\n"
-                    f"languages=[]\nmode={expected_mode}\n",
+                    f"languages=[]\nmode={expected_mode}\nparams={{}}\n",
                 )
 
     def test_main_accepts_hyphen_leading_body(self):
@@ -153,7 +153,7 @@ class PvfCommentParserTest(unittest.TestCase):
                     main()
             self.assertEqual(
                 output_path.read_text(encoding="utf-8"),
-                "found=false\nrules-request=\nfps=false\nlanguages=[]\nmode=light\n",
+                "found=false\nrules-request=\nfps=false\nlanguages=[]\nmode=light\nparams={}\n",
             )
 
     def test_main_rule_prefixes_multiple_values(self):
@@ -187,8 +187,92 @@ class PvfCommentParserTest(unittest.TestCase):
                 self.assertEqual(
                     output_path.read_text(encoding="utf-8"),
                     f"found=true\nrules-request={expected_rules}\nfps={expected_fps}\n"
-                    f"languages={expected_languages}\nmode=light\n",
+                    f"languages={expected_languages}\nmode=light\nparams={{}}\n",
                 )
+
+    def test_split_params_cuts_the_line_at_the_flag(self):
+        for line, expected in (
+            ("/pvf S123 --params a=1 b", ("/pvf S123", " a=1 b")),
+            ("/pvf --params", ("/pvf", "")),
+            ("/pvf\t--params\ta=1", ("/pvf", "\ta=1")),
+            ("/pvf S123", ("/pvf S123", "")),
+            # Only the standalone flag counts
+            ("/pvf --params-file a=1", ("/pvf --params-file a=1", "")),
+            ("/pvf x--params a=1", ("/pvf x--params a=1", "")),
+        ):
+            with self.subTest(line=line):
+                command, params_text = _split_params(line)
+                self.assertEqual((command.rstrip(), params_text), (expected[0], expected[1]))
+
+    def test_parse_params_keys_values_and_bare_keys(self):
+        self.assertEqual(
+            _parse_params(
+                ' sonar.java.internal.semsitter.enabled'
+                ' sonar.java.internal.semsitter.fullSources="path/to/sources"'
+            ),
+            {
+                "sonar.java.internal.semsitter.enabled": "true",
+                "sonar.java.internal.semsitter.fullSources": "path/to/sources",
+            },
+        )
+
+        # Quotes group values with spaces, commas stay in the value, only the first = splits
+        self.assertEqual(
+            _parse_params("a='x y' b=1,2,3 c=k=v d= "),
+            {"a": "x y", "b": "1,2,3", "c": "k=v", "d": ""},
+        )
+
+        # Backslashes and # survive, so regular expressions can be passed
+        self.assertEqual(_parse_params(r"sonar.exclusions=**/*\.java$ a=#b"), {"sonar.exclusions": r"**/*\.java$", "a": "#b"})
+
+        # A repeated key keeps its last value, a stray = is ignored
+        self.assertEqual(_parse_params("a=1 =2 a=3"), {"a": "3"})
+
+        self.assertEqual(_parse_params(""), {})
+        self.assertEqual(_parse_params("   "), {})
+
+    def test_parse_params_unbalanced_quote_falls_back_to_whitespace_split(self):
+        self.assertEqual(_parse_params('a=1 b="oops c'), {"a": "1", 'b': '"oops', "c": "true"})
+
+    def test_parse_payload_params(self):
+        payload = _parse_payload(["full", "S123"], ["S"], {"a": "1"})
+        self.assertEqual(payload.params, {"a": "1"})
+        self.assertEqual(payload.rules, ["S123"])
+        self.assertFalse(payload.light_mode)
+        self.assertEqual(_parse_payload(["S123"], ["S"]).params, {})
+
+    def test_main_params_outputs(self):
+        for comment, expected_rules, expected_mode, expected_params in (
+            ("/pvf --params a=1", "", "light", '{"a":"1"}'),
+            ("/pvf S123 full --params a=1 b", "S123", "full", '{"a":"1","b":"true"}'),
+            # Tokens after the flag never act as rule keys, mode or flags
+            ("/pvf --params S123 full fps all", "", "light", '{"S123":"true","full":"true","fps":"true","all":"true"}'),
+            ("/pvf --params", "", "light", "{}"),
+            # A quoted value keeps its spaces and stays on one output line
+            ('/pvf --params a="x y" b=\'c"d\'', "", "light", '{"a":"x y","b":"c\\"d"}'),
+        ):
+            with self.subTest(comment=comment), tempfile.TemporaryDirectory() as tmp_dir:
+                output_path = pathlib.Path(tmp_dir) / "output"
+                with patch.dict(os.environ, {"GITHUB_OUTPUT": str(output_path)}):
+                    with patch("sys.argv", ["pvf_comment_parser.py", "--comment=" + comment]):
+                        main()
+                self.assertEqual(
+                    output_path.read_text(encoding="utf-8"),
+                    f"found=true\nrules-request={expected_rules}\nfps=false\n"
+                    f"languages=[]\nmode={expected_mode}\nparams={expected_params}\n",
+                )
+
+    def test_main_params_only_apply_to_the_pvf_line(self):
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            output_path = pathlib.Path(tmp_dir) / "output"
+            comment = "Run it with --params x=1\n/pvf java --params a=1\n/pvf --params b=2"
+            with patch.dict(os.environ, {"GITHUB_OUTPUT": str(output_path)}):
+                with patch("sys.argv", ["pvf_comment_parser.py", "--comment=" + comment]):
+                    main()
+            self.assertEqual(
+                output_path.read_text(encoding="utf-8"),
+                'found=true\nrules-request=\nfps=false\nlanguages=["java"]\nmode=light\nparams={"a":"1"}\n',
+            )
 
 
 if __name__ == "__main__":
