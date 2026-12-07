@@ -68,6 +68,14 @@ class PrepareRulingArtifactTests(unittest.TestCase):
         self.assertEqual((upload_path / "project/xml-S123.sarif").read_text(), '{"rule": [1]}')
         self.assertFalse((upload_path / "expected").exists())
 
+    def test_uploads_json_ruling_results_directly(self) -> None:
+        result, upload_path, workspace = self.run_preparer(
+            ("its/ruling/build/actual",), result_files=("kotlin-S1135.json",)
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(upload_path, workspace / "its/ruling/build/actual")
+        self.assertTrue((upload_path / "project/kotlin-S1135.json").exists())
+
     def test_uploads_private_ruling_results(self) -> None:
         result, upload_path, workspace = self.run_preparer(("private/its/ruling/target/actual",))
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -175,15 +183,15 @@ class PrepareRulingArtifactTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("No generated ruling directory", result.stderr)
 
-    def test_rejects_directory_without_sarif(self) -> None:
-        for filenames in ((), ("report.txt",), ("report.json",), ("report.sarif/note.txt",)):
+    def test_rejects_directory_without_results(self) -> None:
+        for filenames in ((), ("report.txt",), ("report.sarif/note.txt",)):
             with self.subTest(filenames=filenames):
                 result, upload_path, _ = self.run_preparer(
                     ("its/ruling/target/actual",), result_files=filenames
                 )
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIsNone(upload_path)
-                self.assertIn("No generated ruling SARIF files", result.stderr)
+                self.assertIn("No generated ruling JSON or SARIF files", result.stderr)
 
     def test_rejects_symlink_only_results(self) -> None:
         for filename in ("xml-S123.sarif",):
@@ -195,7 +203,7 @@ class PrepareRulingArtifactTests(unittest.TestCase):
                 )
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIsNone(upload_path)
-                self.assertIn("No generated ruling SARIF files", result.stderr)
+                self.assertIn("No generated ruling JSON or SARIF files", result.stderr)
 
     def test_rejects_ambiguous_maven_and_gradle_results(self) -> None:
         result, _, _ = self.run_preparer(

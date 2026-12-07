@@ -18,12 +18,12 @@ this directory is used even if standard directories also exist.
 
 Automatic discovery fails if none or several of these directories exist, and
 the error lists the checked directories. The selected directory must contain
-at least one regular, non-symlink `.sarif` file.
+at least one regular, non-symlink `.json` or `.sarif` file.
 
 The selected directory is uploaded directly, without copying or converting
-files: a generated `actual/project/report.sarif` is stored as
-`project/report.sarif` in the artifact, and `ruling-update-and-notify` copies it
-to `expected/project/report.sarif`. The action installs uv with
+files: a generated `actual/project/report.json` is stored as
+`project/report.json` in the artifact, and `ruling-update-and-notify` copies it
+to `expected/project/report.json`. SARIF results follow the same layout. The action installs uv with
 `step-security/setup-uv` and uses it to provide Python 3.13.17; the calling
 workflow does not need to set them up. The selector ignores the caller's uv
 configuration and requires uv-managed Python.

@@ -3,7 +3,7 @@
 The action merges ``actual_*`` artifacts into ``ARTIFACT_DIRECTORY``. Each
 artifact contains the generated results relative to the actual directory, so
 ``project/report.sarif`` updates ``<expected-root>/project/report.sarif``. This
-script validates the download, copies only regular SARIF files, and
+script validates the download, copies only regular JSON and SARIF files, and
 removes the temporary directory. Expectations for projects absent from the
 artifacts are kept. A later step commits the updated expectations to the PR branch.
 """
@@ -16,7 +16,7 @@ import sys
 from pathlib import Path
 
 
-RESULT_SUFFIX = ".sarif"
+RESULT_SUFFIXES = {".json", ".sarif"}
 
 
 def print_diagnostics() -> None:
@@ -34,13 +34,13 @@ def print_diagnostics() -> None:
 
 
 def find_result_files(artifact_directory: Path) -> list[Path]:
-    """Return regular SARIF files, relative to the artifact directory."""
+    """Return regular JSON and SARIF files, relative to the artifact directory."""
     return sorted(
         relative_path
         for relative_path in (
             path.relative_to(artifact_directory) for path in artifact_directory.rglob("*")
         )
-        if relative_path.suffix == RESULT_SUFFIX
+        if relative_path.suffix in RESULT_SUFFIXES
         and not has_symlink(artifact_directory, relative_path)
         and (artifact_directory / relative_path).is_file()
     )
@@ -76,7 +76,7 @@ def validate_download(artifact_directory: Path, download_outcome: str) -> list[t
         for relative_path in find_result_files(root)
     ]
     if not result_files:
-        raise RuntimeError("Downloaded artifacts contain no regular SARIF result files")
+        raise RuntimeError("Downloaded artifacts contain no regular JSON or SARIF result files")
     return result_files
 
 

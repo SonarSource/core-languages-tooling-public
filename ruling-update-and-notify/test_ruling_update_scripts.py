@@ -39,6 +39,18 @@ class SyncArtifactsTests(unittest.TestCase):
         self.assertFalse((self.expected / "expected").exists())
         self.assertFalse(self.artifacts.exists())
 
+    def test_merges_json_and_sarif_artifacts(self) -> None:
+        self.write_artifact("actual_ruling/project/kotlin-S1135.json", "json update")
+        self.write_artifact("actual_sq_integration/kotlin/language-server/kotlin-S1135.sarif", "sarif update")
+
+        sync_ruling_artifacts.sync_artifacts(self.expected, self.artifacts, "success")
+
+        self.assertEqual((self.expected / "project/kotlin-S1135.json").read_text(), "json update")
+        self.assertEqual(
+            (self.expected / "kotlin/language-server/kotlin-S1135.sarif").read_text(),
+            "sarif update",
+        )
+
     def test_merges_disjoint_artifacts_without_deleting_other_projects(self) -> None:
         # download-artifact keeps multiple artifacts isolated to avoid extraction races.
         self.write_artifact("actual_linux/project/report.sarif", "from linux job")
@@ -132,7 +144,7 @@ class SyncArtifactsTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "Artifact directory is empty"):
             sync_ruling_artifacts.sync_artifacts(self.expected, self.artifacts, "success")
         self.write_artifact("project/notes.txt")
-        with self.assertRaisesRegex(RuntimeError, "no regular SARIF result files"):
+        with self.assertRaisesRegex(RuntimeError, "no regular JSON or SARIF result files"):
             sync_ruling_artifacts.sync_artifacts(self.expected, self.artifacts, "success")
 
     def test_rejects_missing_expected_directory(self) -> None:

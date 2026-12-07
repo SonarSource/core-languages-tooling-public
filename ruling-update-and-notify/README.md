@@ -100,11 +100,11 @@ update job merges all of them into one ruling update. Producers must write
 disjoint project paths, or choose one platform as the source for overlapping
 projects.
 
-Each artifact contains `.sarif` result files relative to its `actual`
-directory, for example `project/report.sarif`. The action copies these files
+Each artifact contains `.json` or `.sarif` result files relative to its `actual`
+directory, for example `project/report.json`. The action copies these files
 into the detected `expected` directory. Other files and symlinks are ignored,
 and existing expectations for projects absent from the artifacts are kept.
-The update fails if no regular SARIF file was downloaded or if a destination
+The update fails if no regular JSON or SARIF file was downloaded or if a destination
 path contains a symlink.
 
 ## Behavior
@@ -123,8 +123,8 @@ path contains a symlink.
    remote tip no longer matches, including after an advance, rewind, or branch
    deletion. Push failures report the branch, expected SHA, and Git's rejection
    message. No differences means no commit or push.
-8. Posts or updates the ruling diff comment on the original PR, comparing
-   the previous head with the newly pushed ruling commit. The comment includes
+8. Posts or updates the ruling diff comment for changed SARIF reports on the original PR, comparing
+   the previous head with the newly pushed ruling commit. JSON-only updates do not produce a diff comment. The comment includes
    the temporary review-time survey and its preset reaction choices.
 
 The action never creates update branches or additional PRs, and does not
