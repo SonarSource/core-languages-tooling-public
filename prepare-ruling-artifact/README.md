@@ -18,7 +18,14 @@ this directory is used even if standard directories also exist.
 
 Automatic discovery fails if none or several of these directories exist, and
 the error lists the checked directories. The selected directory must contain
-at least one regular, non-symlink `.sarif` file.
+regular, non-symlink `.sarif` files or be empty. An empty directory tree receives
+an empty `ruling-empty-results` marker so it can be uploaded. Nonempty directories
+without SARIF files remain errors. The consumer uses the marker to distinguish
+valid empty output from missing artifacts.
+
+The combined artifacts must cover all current results for the selected expected
+directory. Updating expectations removes SARIF files absent from that snapshot,
+including every old SARIF expectation when all results are empty.
 
 The selected directory is uploaded directly, without copying or converting
 files: a generated `actual/project/report.sarif` is stored as

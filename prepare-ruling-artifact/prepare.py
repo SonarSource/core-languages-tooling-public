@@ -7,6 +7,7 @@ from pathlib import Path
 
 
 RESULT_SUFFIX = ".sarif"
+EMPTY_RESULTS_MARKER = "ruling-empty-results"
 DEFAULT_ACTUAL_ROOTS = (
     Path("its/ruling/target/actual"),
     Path("private/its/ruling/target/actual"),
@@ -54,7 +55,16 @@ def main() -> int:
 
     actual_root = select_actual_root(os.environ.get("ACTUAL_PATH"))
     if not has_result_files(actual_root):
-        raise ValueError(f"No generated ruling SARIF files found in {actual_root}")
+        marker = actual_root / EMPTY_RESULTS_MARKER
+        entries = list(actual_root.rglob("*"))
+        if any(
+            path.is_symlink() or (not path.is_dir() and path != marker)
+            for path in entries
+        ) or (marker.exists() and (not marker.is_file() or marker.stat().st_size != 0)):
+            raise ValueError(f"No generated ruling SARIF files found in {actual_root}")
+        # Artifact uploads omit empty directories. Keep empty output distinguishable
+        # from a missing artifact without manufacturing a SARIF result.
+        marker.touch(exist_ok=True)
 
     # The directory is uploaded as is: actual/project/report.sarif is stored
     # as project/report.sarif in the artifact.

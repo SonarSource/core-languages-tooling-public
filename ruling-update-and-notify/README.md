@@ -103,9 +103,18 @@ projects.
 Each artifact contains `.sarif` result files relative to its `actual`
 directory, for example `project/report.sarif`. The action copies these files
 into the detected `expected` directory. Other files and symlinks are ignored,
-and existing expectations for projects absent from the artifacts are kept.
-The update fails if no regular SARIF file was downloaded or if a destination
-path contains a symlink.
+and non-SARIF expectation files are kept. The combined artifacts must contain
+all current results for the selected expectations directory. The action removes
+its old SARIF expectations before copying the combined results, including files
+for rules or projects that no longer report issues. Other expectation roots
+remain unchanged.
+
+For valid empty output, the updated producer uploads an empty
+`ruling-empty-results` marker. A marker-only snapshot removes all SARIF
+expectations in the selected directory. The marker is not copied into expectations.
+Missing downloads, failed downloads, and artifacts without SARIF results or a
+valid empty marker fail before expectations change. Symlinks in the expected
+directory also cause an error before expectations change.
 
 ## Behavior
 
