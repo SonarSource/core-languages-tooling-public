@@ -62,27 +62,52 @@ def _flag_pattern(flag: str) -> re.Pattern[str]:
 
 def _split_flags(line: str) -> tuple[str, str, str]:
     """
-    Remove the ``--params`` and ``--overrides`` sections from a line.
+    Remove the ``--params`` and ``--overrides`` sections from a line, ignoring flags inside quotes.
     :param line: One line of PR description or comment text.
     :return: The command text, the raw text after ``--params``, and the raw text after ``--overrides``.
     """
-    found = []
+    first_start = None
     for flag in (PARAMS_FLAG, OVERRIDES_FLAG):
         match = _flag_pattern(flag).search(line)
-        if match is not None:
-            found.append((match.start(), match.end(), flag))
-    found.sort()
+        if match is not None and (first_start is None or match.start() < first_start):
+            first_start = match.start()
+    if first_start is None:
+        return line, "", ""
 
-    command = []
+    command = line[:first_start]
+    tail = line[first_start:]
+    found = []
+    quote = ""
+    index = 0
+    while index < len(tail):
+        char = tail[index]
+        if quote:
+            if char == quote:
+                quote = ""
+            index += 1
+            continue
+        if char in ('"', "'"):
+            quote = char
+            index += 1
+            continue
+        matched = False
+        for flag in (PARAMS_FLAG, OVERRIDES_FLAG):
+            end = index + len(flag)
+            before_ok = index == 0 or tail[index - 1] in (" ", "\t")
+            after_ok = end == len(tail) or tail[end] in (" ", "\t")
+            if before_ok and after_ok and tail[index:end] == flag:
+                found.append((index, end, flag))
+                index = end
+                matched = True
+                break
+        if not matched:
+            index += 1
+
     texts = {PARAMS_FLAG: "", OVERRIDES_FLAG: ""}
-    cursor = 0
-    for index, (start, end, flag) in enumerate(found):
-        command.append(line[cursor:start])
-        next_start = found[index + 1][0] if index + 1 < len(found) else len(line)
-        texts[flag] = line[end:next_start]
-        cursor = next_start
-    command.append(line[cursor:])
-    return "".join(command), texts[PARAMS_FLAG], texts[OVERRIDES_FLAG]
+    for pos, (_start, end, flag) in enumerate(found):
+        next_start = found[pos + 1][0] if pos + 1 < len(found) else len(tail)
+        texts[flag] = tail[end:next_start]
+    return command, texts[PARAMS_FLAG], texts[OVERRIDES_FLAG]
 
 
 def _split_params(line: str) -> tuple[str, str]:

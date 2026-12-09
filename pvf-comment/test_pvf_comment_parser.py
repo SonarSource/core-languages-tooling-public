@@ -314,6 +314,21 @@ class PvfCommentParserTest(unittest.TestCase):
                 "candidate-overrides=udg-java-server:1.0.0.91038\n",
             )
 
+    def test_quoted_overrides_inside_params_is_not_split(self):
+        comment = '/pvf --params sonar.args="-x --overrides y"'
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            output_path = pathlib.Path(tmp_dir) / "output"
+            with patch.dict(os.environ, {"GITHUB_OUTPUT": str(output_path)}):
+                with patch("sys.argv", ["pvf_comment_parser.py", "--comment=" + comment]):
+                    main()
+            self.assertEqual(
+                output_path.read_text(encoding="utf-8"),
+                "found=true\nrules-request=\nfps=false\nlanguages=[]\nmode=light\n"
+                'params={"sonar.args":"-x --overrides y"}\n'
+                "baseline-overrides=\n"
+                "candidate-overrides=\n",
+            )
+
 
 if __name__ == "__main__":
     unittest.main()
