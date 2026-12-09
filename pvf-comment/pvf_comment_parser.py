@@ -94,7 +94,7 @@ def _split_flags(line: str) -> tuple[str, str, str]:
         for flag in (PARAMS_FLAG, OVERRIDES_FLAG):
             end = index + len(flag)
             before_ok = index == 0 or tail[index - 1] in (" ", "\t")
-            after_ok = end == len(tail) or tail[end] in (" ", "\t")
+            after_ok = end <= len(tail) and (end == len(tail) or tail[end] in (" ", "\t"))
             if before_ok and after_ok and tail[index:end] == flag:
                 found.append((index, end, flag))
                 index = end
