@@ -56,8 +56,35 @@ def _extract_pvf_payload(line: str) -> list[str] | None:
     return None
 
 
-def _flag_pattern(flag: str) -> re.Pattern[str]:
-    return re.compile(rf"(?:^|[ \t]){re.escape(flag)}(?=[ \t]|$)")
+def _match_flag_at(text: str, index: int) -> str | None:
+    if index > 0 and text[index - 1] not in (" ", "\t"):
+        return None
+    for flag in (PARAMS_FLAG, OVERRIDES_FLAG):
+        end = index + len(flag)
+        if text.startswith(flag, index) and (end == len(text) or text[end] in (" ", "\t")):
+            return flag
+    return None
+
+
+def _find_unquoted_flags(text: str) -> list[tuple[int, int, str]]:
+    found: list[tuple[int, int, str]] = []
+    quote = ""
+    index = 0
+    while index < len(text):
+        char = text[index]
+        if quote:
+            if char == quote:
+                quote = ""
+            index += 1
+        elif char in ('"', "'"):
+            quote = char
+            index += 1
+        elif (flag := _match_flag_at(text, index)) is not None:
+            found.append((index, index + len(flag), flag))
+            index += len(flag)
+        else:
+            index += 1
+    return found
 
 
 def _split_flags(line: str) -> tuple[str, str, str]:
@@ -66,47 +93,15 @@ def _split_flags(line: str) -> tuple[str, str, str]:
     :param line: One line of PR description or comment text.
     :return: The command text, the raw text after ``--params``, and the raw text after ``--overrides``.
     """
-    first_start = None
-    for flag in (PARAMS_FLAG, OVERRIDES_FLAG):
-        match = _flag_pattern(flag).search(line)
-        if match is not None and (first_start is None or match.start() < first_start):
-            first_start = match.start()
-    if first_start is None:
+    found = _find_unquoted_flags(line)
+    if not found:
         return line, "", ""
 
-    command = line[:first_start]
-    tail = line[first_start:]
-    found = []
-    quote = ""
-    index = 0
-    while index < len(tail):
-        char = tail[index]
-        if quote:
-            if char == quote:
-                quote = ""
-            index += 1
-            continue
-        if char in ('"', "'"):
-            quote = char
-            index += 1
-            continue
-        matched = False
-        for flag in (PARAMS_FLAG, OVERRIDES_FLAG):
-            end = index + len(flag)
-            before_ok = index == 0 or tail[index - 1] in (" ", "\t")
-            after_ok = end <= len(tail) and (end == len(tail) or tail[end] in (" ", "\t"))
-            if before_ok and after_ok and tail[index:end] == flag:
-                found.append((index, end, flag))
-                index = end
-                matched = True
-                break
-        if not matched:
-            index += 1
-
+    command = line[:found[0][0]]
     texts = {PARAMS_FLAG: "", OVERRIDES_FLAG: ""}
     for pos, (_start, end, flag) in enumerate(found):
-        next_start = found[pos + 1][0] if pos + 1 < len(found) else len(tail)
-        texts[flag] = tail[end:next_start]
+        next_start = found[pos + 1][0] if pos + 1 < len(found) else len(line)
+        texts[flag] = line[end:next_start]
     return command, texts[PARAMS_FLAG], texts[OVERRIDES_FLAG]
 
 
