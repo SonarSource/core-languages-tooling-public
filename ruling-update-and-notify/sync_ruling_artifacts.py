@@ -4,13 +4,14 @@ The action merges ``actual_*`` artifacts into ``ARTIFACT_DIRECTORY``. Each
 artifact contains the generated results relative to the actual directory, so
 ``project/report.sarif`` updates ``<expected-root>/project/report.sarif``. This
 script validates the download, copies only regular SARIF files, and
-removes the temporary directory. The combined artifacts replace the selected
-SARIF expectations. A later step commits the update to the PR branch.
+removes the temporary directory. The combined artifacts replace SARIF expectations
+only for covered projects. A later step commits the update to the PR branch.
 """
 
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import sys
 from pathlib import Path
@@ -18,6 +19,7 @@ from pathlib import Path
 
 RESULT_SUFFIX = ".sarif"
 EMPTY_RESULTS_MARKER = "ruling-empty-results"
+INVALID_EMPTY_MARKER = "Artifact has no valid empty marker"
 
 
 def print_diagnostics() -> None:
@@ -57,7 +59,28 @@ def has_symlink(root: Path, relative_path: Path) -> bool:
     return False
 
 
-def validate_download(artifact_directory: Path, download_outcome: str) -> list[tuple[Path, Path]]:
+def empty_projects(root: Path) -> set[str]:
+    """Read the producer's explicit scope for projects with no results."""
+    marker = root / EMPTY_RESULTS_MARKER
+    if not marker.exists() and not marker.is_symlink():
+        return set()
+    if marker.is_symlink() or not marker.is_file() or marker.stat().st_size > 65536:
+        raise RuntimeError(INVALID_EMPTY_MARKER)
+    try:
+        projects = set(marker.read_text(encoding="utf-8").splitlines())
+    except UnicodeError as error:
+        raise RuntimeError(INVALID_EMPTY_MARKER) from error
+    if not projects or any(
+        project in {".", ".."} or not re.fullmatch(r"[a-zA-Z0-9_.-]+", project)
+        for project in projects
+    ):
+        raise RuntimeError(INVALID_EMPTY_MARKER)
+    return projects
+
+
+def validate_download(
+    artifact_directory: Path, download_outcome: str
+) -> tuple[list[tuple[Path, Path]], set[str]]:
     if download_outcome != "success":
         print_diagnostics()
         raise RuntimeError(f"Failed to download artifacts (outcome: {download_outcome})")
@@ -72,20 +95,16 @@ def validate_download(artifact_directory: Path, download_outcome: str) -> list[t
     )
     roots = isolated or [artifact_directory]
     result_files = []
+    covered_projects = set()
     for root in roots:
         files = find_result_files(root)
-        if not files:
-            marker = root / EMPTY_RESULTS_MARKER
-            if (
-                marker.is_symlink() or not marker.is_file() or marker.stat().st_size != 0
-                or any(
-                    path.is_symlink() or (not path.is_dir() and path != marker)
-                    for path in root.rglob("*")
-                )
-            ):
-                raise RuntimeError("Downloaded artifacts contain no regular SARIF result files or valid empty marker")
+        declared_empty = empty_projects(root)
+        if not files and not declared_empty:
+            raise RuntimeError("Downloaded artifacts contain no regular SARIF result files or valid empty marker")
+        covered_projects.update(declared_empty)
+        covered_projects.update(path.parts[0] for path in files if len(path.parts) > 1)
         result_files.extend((root, relative_path) for relative_path in files)
-    return result_files
+    return result_files, covered_projects
 
 
 def validate_destinations(
@@ -113,12 +132,16 @@ def validate_destinations(
 
 def sync_artifacts(expected_root: Path, artifact_directory: Path, download_outcome: str) -> None:
     try:
-        result_files = validate_download(artifact_directory, download_outcome)
+        result_files, covered_projects = validate_download(artifact_directory, download_outcome)
         existing_paths = validate_destinations(expected_root, result_files)
         # Validate the entire download before removing expectations. Clear once so
         # disjoint artifacts do not erase each other's results.
         for path in existing_paths:
-            if path.suffix == RESULT_SUFFIX and path.is_file():
+            if (
+                path.suffix == RESULT_SUFFIX and path.is_file()
+                and len(path.relative_to(expected_root).parts) > 1
+                and path.relative_to(expected_root).parts[0] in covered_projects
+            ):
                 path.unlink()
         print(f"Copying {len(result_files)} result files into {expected_root}")
         for source_root, relative_path in result_files:

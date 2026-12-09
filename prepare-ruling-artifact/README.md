@@ -18,14 +18,22 @@ this directory is used even if standard directories also exist.
 
 Automatic discovery fails if none or several of these directories exist, and
 the error lists the checked directories. The selected directory must contain
-regular, non-symlink `.sarif` files or be empty. An empty directory tree receives
-an empty `ruling-empty-results` marker so it can be uploaded. Nonempty directories
-without SARIF files remain errors. The consumer uses the marker to distinguish
-valid empty output from missing artifacts.
+regular, non-symlink `.sarif` files. Each top-level project directory with a
+result is a complete snapshot for that project. Projects without an artifact
+keep their existing expectations, so passing matrix shards need not upload.
 
-The combined artifacts must cover all current results for the selected expected
-directory. Updating expectations removes SARIF files absent from that snapshot,
-including every old SARIF expectation when all results are empty.
+When a project completes analysis and reports no issues, set `empty-projects`
+to its top-level expectation directory name. This whitespace-separated list
+explicitly authorizes deletion of that project's old SARIF expectations. For
+example, `empty-projects: my-project` supports an entirely empty actual directory.
+Only set this input after verifying that analysis completed for those projects.
+Do not set it for build, setup, or interrupted-analysis failures. Empty output
+without this input remains an error.
+
+The producer writes the project names to a `ruling-empty-results` marker at
+the artifact root. The consumer uses this scope to delete only those projects'
+old SARIF files. It does not copy the marker into expectations. The marker is
+reserved for the producer; do not create it in analyzer output.
 
 The selected directory is uploaded directly, without copying or converting
 files: a generated `actual/project/report.sarif` is stored as

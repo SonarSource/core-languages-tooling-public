@@ -103,18 +103,24 @@ projects.
 Each artifact contains `.sarif` result files relative to its `actual`
 directory, for example `project/report.sarif`. The action copies these files
 into the detected `expected` directory. Other files and symlinks are ignored,
-and non-SARIF expectation files are kept. The combined artifacts must contain
-all current results for the selected expectations directory. The action removes
-its old SARIF expectations before copying the combined results, including files
-for rules or projects that no longer report issues. Other expectation roots
-remain unchanged.
+and non-SARIF expectation files are kept. For each top-level project directory
+represented by SARIF results, the action removes its old SARIF expectations
+before copying the combined results for that project. This deletes stale rules
+while preserving projects absent from the artifacts, including passing matrix
+shards and PR-analysis results that did not upload an artifact. Each uploaded
+project must contain all its current results. Root-level SARIF files are copied
+without clearing other files.
 
-For valid empty output, the updated producer uploads an empty
-`ruling-empty-results` marker. A marker-only snapshot removes all SARIF
-expectations in the selected directory. The marker is not copied into expectations.
+For a project with verified complete empty output, pass its top-level name in
+`prepare-ruling-artifact`'s `empty-projects` input. The producer records these
+names in a `ruling-empty-results` marker. A marker-only artifact deletes SARIF
+expectations only under those named projects. The marker is not copied into
+expectations. Empty output alone never authorizes deletion: do not declare
+empty projects after a build, setup, or interrupted-analysis failure.
+
 Missing downloads, failed downloads, and artifacts without SARIF results or a
-valid empty marker fail before expectations change. Symlinks in the expected
-directory also cause an error before expectations change.
+valid project marker fail before expectations change. Symlinks in the expected
+path and conflicting artifact paths also cause an error before expectations change.
 
 ## Behavior
 
