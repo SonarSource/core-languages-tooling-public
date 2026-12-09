@@ -79,6 +79,8 @@ runs:
         REQUIRED_PERMISSION: ${{ inputs.required-permission }}
         COMMENT_AUTHOR: ${{ github.event.comment.user.login }}
         EXTRA_SCANNER_PROPERTIES: ${{ steps.pvf.outputs.params }}
+        BASELINE_OVERRIDES: ${{ steps.pvf.outputs.baseline-overrides }}
+        CANDIDATE_OVERRIDES: ${{ steps.pvf.outputs.candidate-overrides }}
       run: |
         python3 "$GITHUB_ACTION_PATH/trigger.py" \
           --repository="$GITHUB_REPOSITORY" \
@@ -94,7 +96,9 @@ runs:
           --use-fast-run="$USE_FAST_RUN" \
           --required-permission="$REQUIRED_PERMISSION" \
           --comment-author="$COMMENT_AUTHOR" \
-          --extra-scanner-properties="$EXTRA_SCANNER_PROPERTIES"
+          --extra-scanner-properties="$EXTRA_SCANNER_PROPERTIES" \
+          --baseline-overrides="$BASELINE_OVERRIDES" \
+          --candidate-overrides="$CANDIDATE_OVERRIDES"
 
     - name: Acknowledge the /pvf comment
       if: steps.pvf.outputs.found == 'true'

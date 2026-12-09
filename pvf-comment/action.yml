@@ -29,6 +29,12 @@ outputs:
   params:
     description: 'JSON object of the scanner properties given after --params, {} when there are none'
     value: ${{ steps.parse.outputs.params }}
+  baseline-overrides:
+    description: 'Semicolon-separated artifactId:version overrides for the baseline, empty when --overrides sets none'
+    value: ${{ steps.parse.outputs.baseline-overrides }}
+  candidate-overrides:
+    description: 'Semicolon-separated artifactId:version overrides for the candidate, empty when --overrides sets none'
+    value: ${{ steps.parse.outputs.candidate-overrides }}
 
 runs:
   using: 'composite'
