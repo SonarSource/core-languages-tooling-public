@@ -76,7 +76,7 @@ def _find_unquoted_flags(text: str) -> list[tuple[int, int, str]]:
             if char == quote:
                 quote = ""
             index += 1
-        elif char in ('"', "'"):
+        elif found and char in ('"', "'"):
             quote = char
             index += 1
         elif (flag := _match_flag_at(text, index)) is not None:
