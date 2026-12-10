@@ -33,6 +33,7 @@ class WorkflowInputs:
     required_permission: str = ""
     comment_author: str = ""
     extra_scanner_properties: str = ""
+    run_fps: str = "false"
 
 
 class TriggerError(Exception):
@@ -151,6 +152,8 @@ def dispatch_workflow(
         fields["use-fast-run"] = inputs.use_fast_run
     if inputs.extra_scanner_properties.strip() not in NO_SCANNER_PROPERTIES:
         fields["extra-scanner-properties"] = inputs.extra_scanner_properties
+    if inputs.run_fps == "true":
+        fields["run-fps"] = "true"
 
     args = ["workflow", "run", workflow, "--repo", repository, "--ref", ref]
     for name, value in fields.items():
@@ -188,6 +191,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--pr-number", required=True)
     parser.add_argument("--rules-request")
     parser.add_argument("--mode")
+    parser.add_argument("--run-fps")
     parser.add_argument("--build-workflow")
     parser.add_argument("--executable-artifact")
     parser.add_argument("--target-repo")
