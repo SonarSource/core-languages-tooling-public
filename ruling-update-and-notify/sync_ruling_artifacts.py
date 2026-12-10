@@ -5,7 +5,7 @@ artifact contains the generated results relative to the actual directory, so
 ``project/report.sarif`` updates ``<expected-root>/project/report.sarif``. This
 script validates the download, copies only regular SARIF files, and
 removes the temporary directory. It replaces SARIF expectations only under
-project directories named by incoming result paths or the empty-project marker.
+project directories named by incoming result paths.
 For example, project/report.sarif replaces that project's old SARIF files;
 other project directories remain unchanged. A later step commits the update
 to the PR branch.
@@ -14,15 +14,12 @@ to the PR branch.
 from __future__ import annotations
 
 import os
-import re
 import shutil
 import sys
 from pathlib import Path
 
 
 RESULT_SUFFIX = ".sarif"
-EMPTY_RESULTS_MARKER = "ruling-empty-results"
-INVALID_EMPTY_MARKER = "Artifact has no valid empty marker"
 
 
 def print_diagnostics() -> None:
@@ -62,25 +59,6 @@ def has_symlink(root: Path, relative_path: Path) -> bool:
     return False
 
 
-def empty_projects(root: Path) -> set[str]:
-    """Read the producer's explicit scope for projects with no results."""
-    marker = root / EMPTY_RESULTS_MARKER
-    if not marker.exists() and not marker.is_symlink():
-        return set()
-    if marker.is_symlink() or not marker.is_file() or marker.stat().st_size > 65536:
-        raise RuntimeError(INVALID_EMPTY_MARKER)
-    try:
-        projects = set(marker.read_text(encoding="utf-8").splitlines())
-    except UnicodeError as error:
-        raise RuntimeError(INVALID_EMPTY_MARKER) from error
-    if not projects or any(
-        project in {".", ".."} or not re.fullmatch(r"[a-zA-Z0-9_.-]+", project)
-        for project in projects
-    ):
-        raise RuntimeError(INVALID_EMPTY_MARKER)
-    return projects
-
-
 def validate_download(
     artifact_directory: Path, download_outcome: str
 ) -> tuple[list[tuple[Path, Path]], set[str]]:
@@ -101,10 +79,8 @@ def validate_download(
     covered_projects = set()
     for root in roots:
         files = find_result_files(root)
-        declared_empty = empty_projects(root)
-        if not files and not declared_empty:
-            raise RuntimeError("Downloaded artifacts contain no regular SARIF result files or valid empty marker")
-        covered_projects.update(declared_empty)
+        if not files:
+            raise RuntimeError("Downloaded artifacts contain no regular SARIF result files")
         covered_projects.update(path.parts[0] for path in files if len(path.parts) > 1)
         result_files.extend((root, relative_path) for relative_path in files)
     return result_files, covered_projects

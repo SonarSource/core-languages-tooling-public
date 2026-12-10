@@ -21,7 +21,6 @@ class PrepareRulingArtifactTests(unittest.TestCase):
         run_directory: str = "",
         result_files: tuple[str, ...] = ("xml-S123.sarif",),
         symlink_results: bool = False,
-        empty_projects: str = "",
     ) -> tuple[subprocess.CompletedProcess[str], Path | None, Path]:
         self.directory = tempfile.TemporaryDirectory()
         self.addCleanup(self.directory.cleanup)
@@ -52,7 +51,6 @@ class PrepareRulingArtifactTests(unittest.TestCase):
                 ),
                 "GITHUB_WORKSPACE": str(workspace),
                 "GITHUB_OUTPUT": str(output),
-                "EMPTY_PROJECTS": empty_projects,
             },
             capture_output=True,
             text=True,
@@ -186,23 +184,6 @@ class PrepareRulingArtifactTests(unittest.TestCase):
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIsNone(upload_path)
                 self.assertIn("No generated ruling SARIF files", result.stderr)
-
-    def test_uploads_empty_results_with_explicit_marker(self) -> None:
-        result, upload_path, _ = self.run_preparer(
-            ("its/ruling/target/actual",), result_files=(), empty_projects="project"
-        )
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertTrue((upload_path / "ruling-empty-results").is_file())
-        self.assertEqual((upload_path / "ruling-empty-results").read_text(), "project\n")
-
-    def test_rejects_unsafe_empty_project_names(self) -> None:
-        for name in ("..", ".", "../other", "/absolute", "project/nested"):
-            with self.subTest(name=name):
-                result, upload_path, _ = self.run_preparer(
-                    ("its/ruling/target/actual",), result_files=(), empty_projects=name
-                )
-                self.assertNotEqual(result.returncode, 0)
-                self.assertIsNone(upload_path)
 
     def test_rejects_symlink_only_results(self) -> None:
         for filename in ("xml-S123.sarif",):

@@ -18,64 +18,7 @@ this directory is used even if standard directories also exist.
 
 Automatic discovery fails if none or several of these directories exist, and
 the error lists the checked directories. The selected directory must contain
-regular, non-symlink `.sarif` files. Each top-level project directory with a
-result is a complete snapshot for that project. Projects without an artifact
-keep their existing expectations. A test job whose expectations already match
-its results does not need to upload an artifact.
-
-The `empty-projects` input lists projects whose analysis finished and found no
-issues. Use the directory names directly below `expected`, separated by spaces
-or newlines. The action deletes old SARIF expectation files under these named
-directories, even when the actual-results directory contains no files.
-
-The calling workflow must check that analysis finished for every listed project.
-Ruling tests can fail because old expectations contain issues that the analyzer
-no longer reports. That is different from an analysis, build, setup, or interrupted
-job error. Leave `empty-projects` unset for those errors. This action cannot tell
-why a directory is empty. An empty directory without `empty-projects` is an error.
-
-`ruling-empty-results` is a file that this action creates inside the artifact.
-It is not an action input. Set `empty-projects` in the workflow; do not create or
-configure `ruling-empty-results` yourself. The update action reads the names from
-this file and deletes expectations only for those projects. It does not copy the
-file into `expected`.
-
-### Example: one project has no issues
-
-Suppose `expected/my-project/php-S100.sarif` contains an old issue. Analysis of
-`my-project` finishes and finds no issues, so `its/ruling/target/actual` exists
-but contains no result files. After checking that analysis finished, use:
-
-```yaml
-- name: Upload empty results for my-project
-  uses: SonarSource/core-languages-tooling-public/prepare-ruling-artifact@v1
-  with:
-    actual-path: its/ruling/target/actual
-    empty-projects: my-project
-```
-
-The update action deletes `expected/my-project/php-S100.sarif` and any other
-SARIF files under `expected/my-project`. It keeps other projects' expectations.
-Do not use this configuration when the directory is empty because analysis failed.
-
-### Example: two projects have no issues
-
-After analysis finishes with no issues for both `project-a` and `project-b`, list
-both directory names. Other projects can still have result files in `actual`.
-
-```yaml
-- name: Upload results and list projects with no issues
-  uses: SonarSource/core-languages-tooling-public/prepare-ruling-artifact@v1
-  with:
-    actual-path: its/ruling/target/actual
-    empty-projects: |
-      project-a
-      project-b
-```
-
-The update action deletes old SARIF files under `expected/project-a` and
-`expected/project-b`. It also updates projects with SARIF files in the artifact.
-Projects with neither result files nor an `empty-projects` entry keep their expectations.
+at least one regular, non-symlink `.sarif` file.
 
 The selected directory is uploaded directly, without copying or converting
 files: a generated `actual/project/report.sarif` is stored as
@@ -109,7 +52,6 @@ This action uploads those files for `ruling-update-and-notify` to consume later.
 |-------|----------|---------|---------|
 | `artifact-name` | No | `actual_ruling` | Use a distinct `actual_*` name when multiple jobs upload results. |
 | `actual-path` | No | Automatic discovery | Directory containing generated ruling results. |
-| `empty-projects` | No | Empty | Space- or newline-separated directory names below `expected` for projects whose analysis finished and found no issues. |
 
 | Output | Purpose |
 |--------|---------|

@@ -11,11 +11,6 @@ inputs:
     required: false
     default: ''
 
-  empty-projects:
-    description: 'Whitespace-separated expectation directory names for projects whose analysis finished and found no issues; do not set after analysis, build, or setup errors'
-    required: false
-    default: ''
-
 outputs:
   artifact-id:
     description: 'ID of the uploaded artifact'
@@ -38,7 +33,6 @@ runs:
       env:
         ARTIFACT_NAME: ${{ inputs.artifact-name }}
         ACTUAL_PATH: ${{ inputs.actual-path }}
-        EMPTY_PROJECTS: ${{ inputs.empty-projects }}
         UV_PYTHON_PREFERENCE: only-managed
       run: |
         unset UV_CONFIG_FILE UV_WORKING_DIR UV_PYTHON_DOWNLOADS UV_NO_MANAGED_PYTHON UV_MANAGED_PYTHON

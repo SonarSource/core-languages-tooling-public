@@ -112,20 +112,13 @@ Its expectations stay unchanged, as do PR-analysis results absent from the artif
 project must contain all its current results. Root-level SARIF files are copied
 without clearing other files.
 
-When analysis finishes for a project and finds no issues, pass its directory
-name below `expected` in `prepare-ruling-artifact`'s `empty-projects` input.
-For example, `empty-projects: my-project` removes old SARIF files below
-`expected/my-project` even when the actual-results directory is empty.
-See the [producer examples](../prepare-ruling-artifact#example-one-project-has-no-issues)
-for one or several projects. Do not set this input if analysis did not finish. The producer records these
-names in a `ruling-empty-results` marker. A marker-only artifact deletes SARIF
-expectations only under those named projects. The marker is not copied into
-expectations. Empty output alone never authorizes deletion: do not declare
-empty projects after an analysis, build, setup, or interrupted-job error.
+A project with no SARIF result files keeps its existing expectations. This
+includes a project whose last reported issue disappears. This case is not
+supported by this action.
 
-Missing downloads, failed downloads, and artifacts without SARIF results or a
-valid project marker fail before expectations change. Symlinks in the expected
-path and conflicting artifact paths also cause an error before expectations change.
+Missing downloads, failed downloads, and artifacts without SARIF results fail
+before expectations change. Symlinks in the expected path and conflicting
+artifact paths also cause an error before expectations change.
 
 ## Behavior
 

@@ -148,28 +148,19 @@ class SyncArtifactsTests(unittest.TestCase):
         self.assertEqual((self.expected / "unrelated/report.sarif").read_text(), "unrelated")
         self.assertEqual((self.expected / "prAnalysis/report.sarif").read_text(), "pr analysis")
 
-    def test_empty_project_and_nonempty_project_are_combined(self) -> None:
-        self.write_artifact("actual_empty/ruling-empty-results", "project\n")
-        self.write_artifact("actual_other/unrelated/report.sarif", "updated")
+    def test_empty_project_directory_preserves_expectations(self) -> None:
+        self.write_artifact("actual_failed/unrelated/report.sarif", "updated")
+        (self.artifacts / "actual_failed/project").mkdir()
+
         sync_ruling_artifacts.sync_artifacts(self.expected, self.artifacts, "success")
-        self.assertFalse((self.expected / "project/report.sarif").exists())
+
+        self.assertEqual((self.expected / "project/report.sarif").read_text(), "old")
         self.assertEqual((self.expected / "unrelated/report.sarif").read_text(), "updated")
-
-    def test_empty_snapshot_deletes_only_declared_project_expectations(self) -> None:
-        self.write_artifact("actual_linux/ruling-empty-results", "project\n")
-        (self.expected / "notes.txt").write_text("keep")
-
-        sync_ruling_artifacts.sync_artifacts(self.expected, self.artifacts, "success")
-
-        self.assertEqual(list((self.expected / "project").rglob("*.sarif")), [])
-        self.assertEqual((self.expected / "unrelated/report.sarif").read_text(), "unrelated")
-        self.assertEqual((self.expected / "notes.txt").read_text(), "keep")
-        self.assertFalse((self.expected / "ruling-empty-results").exists())
 
     def test_symlinked_expected_ancestor_preserves_target(self) -> None:
         linked_resources = self.root / "linked-resources"
         linked_resources.symlink_to(self.resources, target_is_directory=True)
-        self.write_artifact("ruling-empty-results", "project\n")
+        self.write_artifact("project/report.sarif", "new")
         with self.assertRaisesRegex(RuntimeError, "symlink"):
             sync_ruling_artifacts.sync_artifacts(
                 linked_resources / "expected", self.artifacts, "success"
@@ -186,23 +177,6 @@ class SyncArtifactsTests(unittest.TestCase):
         self.assertEqual((self.expected / "unrelated/report.sarif").read_text(), "unrelated")
         self.assertFalse((self.expected / "new").exists())
 
-    def test_invalid_empty_markers_preserve_expectations(self) -> None:
-        for content in ("", "../other\n", ".\n", "/absolute\n", "project/nested\n"):
-            with self.subTest(content=content):
-                self.write_artifact("ruling-empty-results", content)
-                with self.assertRaisesRegex(RuntimeError, "valid empty marker"):
-                    sync_ruling_artifacts.sync_artifacts(self.expected, self.artifacts, "success")
-                self.assertEqual((self.expected / "project/report.sarif").read_text(), "old")
-
-    def test_symlinked_empty_marker_preserves_expectations(self) -> None:
-        self.artifacts.mkdir()
-        outside = self.root / "marker"
-        outside.touch()
-        (self.artifacts / "ruling-empty-results").symlink_to(outside)
-        with self.assertRaisesRegex(RuntimeError, "valid empty marker"):
-            sync_ruling_artifacts.sync_artifacts(self.expected, self.artifacts, "success")
-        self.assertEqual((self.expected / "project/report.sarif").read_text(), "old")
-
     def test_invalid_isolated_artifact_preserves_expectations(self) -> None:
         self.write_artifact("actual_linux/project/report.sarif", "new")
         (self.artifacts / "actual_windows").mkdir()
@@ -212,12 +186,6 @@ class SyncArtifactsTests(unittest.TestCase):
 
         self.assertEqual((self.expected / "project/report.sarif").read_text(), "old")
         self.assertTrue((self.expected / "unrelated/report.sarif").exists())
-
-    def test_empty_artifact_does_not_erase_other_artifact_results(self) -> None:
-        self.write_artifact("actual_linux/project/report.sarif", "new")
-        self.write_artifact("actual_windows/ruling-empty-results", "project\n")
-        sync_ruling_artifacts.sync_artifacts(self.expected, self.artifacts, "success")
-        self.assertEqual((self.expected / "project/report.sarif").read_text(), "new")
 
     def test_rejects_missing_expected_directory(self) -> None:
         self.write_artifact("project/report.sarif")
