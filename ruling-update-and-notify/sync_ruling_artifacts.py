@@ -4,8 +4,11 @@ The action merges ``actual_*`` artifacts into ``ARTIFACT_DIRECTORY``. Each
 artifact contains the generated results relative to the actual directory, so
 ``project/report.sarif`` updates ``<expected-root>/project/report.sarif``. This
 script validates the download, copies only regular SARIF files, and
-removes the temporary directory. The combined artifacts replace SARIF expectations
-only for covered projects. A later step commits the update to the PR branch.
+removes the temporary directory. It replaces SARIF expectations only under
+project directories named by incoming result paths or the empty-project marker.
+For example, project/report.sarif replaces that project's old SARIF files;
+other project directories remain unchanged. A later step commits the update
+to the PR branch.
 """
 
 from __future__ import annotations

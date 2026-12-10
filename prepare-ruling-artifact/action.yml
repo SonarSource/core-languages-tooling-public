@@ -12,7 +12,7 @@ inputs:
     default: ''
 
   empty-projects:
-    description: 'Whitespace-separated top-level project names with verified complete empty results; leave unset after build or setup failures'
+    description: 'Whitespace-separated expectation directory names for projects whose analysis finished and found no issues; do not set after analysis, build, or setup errors'
     required: false
     default: ''
 

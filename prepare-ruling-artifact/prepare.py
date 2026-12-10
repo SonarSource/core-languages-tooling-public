@@ -54,23 +54,23 @@ def main() -> int:
         )
 
     actual_root = select_actual_root(os.environ.get("ACTUAL_PATH"))
-    projects = set(os.environ.get("EMPTY_PROJECTS", "").split())
+    empty_project_names = set(os.environ.get("EMPTY_PROJECTS", "").split())
     if any(
         project in {".", ".."} or not re.fullmatch(r"[a-zA-Z0-9_.-]+", project)
-        for project in projects
+        for project in empty_project_names
     ):
         raise ValueError("empty-projects must contain top-level project names")
     if not has_result_files(actual_root) and (
-        not projects or any(
+        not empty_project_names or any(
             path.is_symlink() or not path.is_dir() for path in actual_root.rglob("*")
         )
     ):
         raise ValueError(f"No generated ruling SARIF files found in {actual_root}")
-    if projects:
+    if empty_project_names:
         # Upload explicit scope because artifact archives omit empty directories.
         # Empty output alone does not prove that a project completed analysis.
         with (actual_root / EMPTY_RESULTS_MARKER).open("x", encoding="utf-8") as marker:
-            marker.write("\n".join(sorted(projects)) + "\n")
+            marker.write("\n".join(sorted(empty_project_names)) + "\n")
 
     # The directory is uploaded as is: actual/project/report.sarif is stored
     # as project/report.sarif in the artifact.

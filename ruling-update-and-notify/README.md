@@ -106,17 +106,22 @@ into the detected `expected` directory. Other files and symlinks are ignored,
 and non-SARIF expectation files are kept. For each top-level project directory
 represented by SARIF results, the action removes its old SARIF expectations
 before copying the combined results for that project. This deletes stale rules
-while preserving projects absent from the artifacts, including passing matrix
-shards and PR-analysis results that did not upload an artifact. Each uploaded
+while preserving projects absent from the artifacts. For example, a test job
+whose results already match its expectations might not upload an artifact.
+Its expectations stay unchanged, as do PR-analysis results absent from the artifacts. Each uploaded
 project must contain all its current results. Root-level SARIF files are copied
 without clearing other files.
 
-For a project with verified complete empty output, pass its top-level name in
-`prepare-ruling-artifact`'s `empty-projects` input. The producer records these
+When analysis finishes for a project and finds no issues, pass its directory
+name below `expected` in `prepare-ruling-artifact`'s `empty-projects` input.
+For example, `empty-projects: my-project` removes old SARIF files below
+`expected/my-project` even when the actual-results directory is empty.
+See the [producer examples](../prepare-ruling-artifact#example-one-project-has-no-issues)
+for one or several projects. Do not set this input if analysis did not finish. The producer records these
 names in a `ruling-empty-results` marker. A marker-only artifact deletes SARIF
 expectations only under those named projects. The marker is not copied into
 expectations. Empty output alone never authorizes deletion: do not declare
-empty projects after a build, setup, or interrupted-analysis failure.
+empty projects after an analysis, build, setup, or interrupted-job error.
 
 Missing downloads, failed downloads, and artifacts without SARIF results or a
 valid project marker fail before expectations change. Symlinks in the expected
