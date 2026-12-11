@@ -23,6 +23,10 @@ that does not declare the input keeps working. A host workflow that does declare
 to the PVF `extra-scanner-properties` input. Use `required-permission`: the properties reach the
 scanner of every sample project, so any commenter who can trigger `/pvf` can set them.
 
+`/pvf --overrides artifactId:version` is forwarded the same way, as `-f baseline-overrides` and
+`-f candidate-overrides`, and only for a side that received a value. A host workflow that does not
+declare those inputs keeps working as long as the comment has no `--overrides`.
+
 ## Feedback on the comment
 
 On a successful dispatch the triggering comment is reacted to with 👀. Otherwise the action replies on

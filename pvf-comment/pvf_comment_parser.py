@@ -12,7 +12,7 @@ ALL = "ALL", "all", '*'
 FPS = "FPS", "fps"
 FULL = "FULL", "full"
 PARAMS_FLAG = "--params"
-PARAMS_FLAG_PATTERN = re.compile(rf"(?:^|[ \t]){re.escape(PARAMS_FLAG)}(?=[ \t]|$)")
+OVERRIDES_FLAG = "--overrides"
 
 
 def main():
@@ -25,9 +25,11 @@ def main():
 
     rule_prefixes = [p for p in args.rule_prefixes.split() if p]
     for line in args.comment.splitlines():
-        command, params_text = _split_params(line)
+        command, params_text, overrides_text = _split_flags(line)
         if (extracted := _extract_pvf_payload(command)) is not None:
-            payload = _parse_payload(extracted, rule_prefixes, _parse_params(params_text))
+            baseline_overrides, candidate_overrides = _parse_overrides(overrides_text)
+            payload = _parse_payload(
+                extracted, rule_prefixes, _parse_params(params_text), baseline_overrides, candidate_overrides)
             print(payload)
             _write_github_outputs(payload, output_path)
             return
@@ -54,16 +56,63 @@ def _extract_pvf_payload(line: str) -> list[str] | None:
     return None
 
 
+def _match_flag_at(text: str, index: int) -> str | None:
+    if index > 0 and text[index - 1] not in (" ", "\t"):
+        return None
+    for flag in (PARAMS_FLAG, OVERRIDES_FLAG):
+        end = index + len(flag)
+        if text.startswith(flag, index) and (end == len(text) or text[end] in (" ", "\t")):
+            return flag
+    return None
+
+
+def _find_unquoted_flags(text: str) -> list[tuple[int, int, str]]:
+    found: list[tuple[int, int, str]] = []
+    quote = ""
+    index = 0
+    while index < len(text):
+        char = text[index]
+        if quote:
+            if char == quote:
+                quote = ""
+            index += 1
+        elif found and char in ('"', "'"):
+            quote = char
+            index += 1
+        elif (flag := _match_flag_at(text, index)) is not None:
+            found.append((index, index + len(flag), flag))
+            index += len(flag)
+        else:
+            index += 1
+    return found
+
+
+def _split_flags(line: str) -> tuple[str, str, str]:
+    """
+    Remove the ``--params`` and ``--overrides`` sections from a line, ignoring flags inside quotes.
+    :param line: One line of PR description or comment text.
+    :return: The command text, the raw text after ``--params``, and the raw text after ``--overrides``.
+    """
+    found = _find_unquoted_flags(line)
+    if not found:
+        return line, "", ""
+
+    command = line[:found[0][0]]
+    texts = {PARAMS_FLAG: "", OVERRIDES_FLAG: ""}
+    for pos, (_start, end, flag) in enumerate(found):
+        next_start = found[pos + 1][0] if pos + 1 < len(found) else len(line)
+        texts[flag] = line[end:next_start]
+    return command, texts[PARAMS_FLAG], texts[OVERRIDES_FLAG]
+
+
 def _split_params(line: str) -> tuple[str, str]:
     """
     Split a line at the ``--params`` flag.
     :param line: One line of PR description or comment text.
     :return: The text before the flag and the raw text after it; the second part is empty without the flag.
     """
-    match = PARAMS_FLAG_PATTERN.search(line)
-    if match is None:
-        return line, ""
-    return line[:match.start()], line[match.end():]
+    command, params_text, _overrides_text = _split_flags(line)
+    return command, params_text
 
 
 def _parse_params(text: str) -> dict[str, str]:
@@ -91,8 +140,46 @@ def _parse_params(text: str) -> dict[str, str]:
     return params
 
 
+def _parse_overrides(text: str) -> tuple[str, str]:
+    """
+    Parse ``artifactId:version`` tokens into the baseline and candidate override lists.
+    ``baseline:`` and ``candidate:`` limit a token to that side. A token without a side applies to both.
+    A repeated artifact keeps its last version. The result is the semicolon-separated form PVF reads.
+    """
+    lexer = shlex.shlex(text, posix=True)
+    lexer.whitespace_split = True
+    lexer.escape = ""
+    lexer.commenters = ""
+    try:
+        tokens = list(lexer)
+    except ValueError:
+        tokens = text.split()
+
+    baseline: dict[str, str] = {}
+    candidate: dict[str, str] = {}
+    for token in tokens:
+        side = ""
+        body = token
+        if token.startswith("baseline:"):
+            side, body = "baseline", token.removeprefix("baseline:")
+        elif token.startswith("candidate:"):
+            side, body = "candidate", token.removeprefix("candidate:")
+        artifact, separator, version = body.partition(":")
+        if not artifact or not separator or not version:
+            continue
+        if side != "candidate":
+            baseline[artifact] = version
+        if side != "baseline":
+            candidate[artifact] = version
+    return (
+        ";".join(f"{artifact}:{version}" for artifact, version in baseline.items()),
+        ";".join(f"{artifact}:{version}" for artifact, version in candidate.items()),
+    )
+
+
 def _parse_payload(
     payload: list[str], rule_prefixes: list[str], params: dict[str, str] | None = None,
+    baseline_overrides: str = "", candidate_overrides: str = "",
 ) -> PvfCommentPayload:
     def has_flag(matchers: tuple[str]) -> bool:
         return any(t in matchers for t in payload)
@@ -125,6 +212,8 @@ def _parse_payload(
         all_flag=all_flag,
         light_mode=is_light_mode,
         params=params or {},
+        baseline_overrides=baseline_overrides,
+        candidate_overrides=candidate_overrides,
     )
 
 
@@ -145,6 +234,8 @@ def _write_github_outputs(payload: PvfCommentPayload | None, output_path: str | 
             handle.write("languages=[]\n")
             handle.write("mode=light\n")
             handle.write("params={}\n")
+            handle.write("baseline-overrides=\n")
+            handle.write("candidate-overrides=\n")
             return
 
         rules_request = "" if payload.all_flag or not payload.rules else ",".join(payload.rules)
@@ -155,6 +246,8 @@ def _write_github_outputs(payload: PvfCommentPayload | None, output_path: str | 
         handle.write(f"languages={languages_json}\n")
         handle.write(f"mode={'light' if payload.light_mode else 'full'}\n")
         handle.write(f"params={json.dumps(payload.params, separators=(',', ':'))}\n")
+        handle.write(f"baseline-overrides={payload.baseline_overrides}\n")
+        handle.write(f"candidate-overrides={payload.candidate_overrides}\n")
 
 
 if __name__ == '__main__':

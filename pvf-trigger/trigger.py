@@ -33,6 +33,8 @@ class WorkflowInputs:
     required_permission: str = ""
     comment_author: str = ""
     extra_scanner_properties: str = ""
+    baseline_overrides: str = ""
+    candidate_overrides: str = ""
 
 
 class TriggerError(Exception):
@@ -151,6 +153,10 @@ def dispatch_workflow(
         fields["use-fast-run"] = inputs.use_fast_run
     if inputs.extra_scanner_properties.strip() not in NO_SCANNER_PROPERTIES:
         fields["extra-scanner-properties"] = inputs.extra_scanner_properties
+    if inputs.baseline_overrides.strip():
+        fields["baseline-overrides"] = inputs.baseline_overrides
+    if inputs.candidate_overrides.strip():
+        fields["candidate-overrides"] = inputs.candidate_overrides
 
     args = ["workflow", "run", workflow, "--repo", repository, "--ref", ref]
     for name, value in fields.items():
@@ -198,6 +204,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--required-permission")
     parser.add_argument("--comment-author")
     parser.add_argument("--extra-scanner-properties")
+    parser.add_argument("--baseline-overrides")
+    parser.add_argument("--candidate-overrides")
     args = parser.parse_args(argv)
     inputs = WorkflowInputs(**vars(args), dispatch_token=os.environ.get("DISPATCH_TOKEN", ""))
 

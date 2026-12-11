@@ -9,7 +9,8 @@ MODULE_DIR = pathlib.Path(__file__).parent
 if str(MODULE_DIR) not in sys.path:
     sys.path.insert(0, str(MODULE_DIR))
 
-from pvf_comment_parser import _extract_pvf_payload, _parse_params, _parse_payload, _split_params, main
+from pvf_comment_parser import (_extract_pvf_payload, _parse_overrides, _parse_params, _parse_payload,
+                                 _split_params, main)
 
 
 class PvfCommentParserTest(unittest.TestCase):
@@ -131,7 +132,8 @@ class PvfCommentParserTest(unittest.TestCase):
                 self.assertEqual(
                     output_path.read_text(encoding="utf-8"),
                     f"found=true\nrules-request={expected_rules}\nfps=false\n"
-                    f"languages=[]\nmode={expected_mode}\nparams={{}}\n",
+                    f"languages=[]\nmode={expected_mode}\nparams={{}}\n"
+                    "baseline-overrides=\ncandidate-overrides=\n",
                 )
 
     def test_main_accepts_hyphen_leading_body(self):
@@ -153,7 +155,8 @@ class PvfCommentParserTest(unittest.TestCase):
                     main()
             self.assertEqual(
                 output_path.read_text(encoding="utf-8"),
-                "found=false\nrules-request=\nfps=false\nlanguages=[]\nmode=light\nparams={}\n",
+                "found=false\nrules-request=\nfps=false\nlanguages=[]\nmode=light\nparams={}\n"
+                "baseline-overrides=\ncandidate-overrides=\n",
             )
 
     def test_main_rule_prefixes_multiple_values(self):
@@ -187,7 +190,8 @@ class PvfCommentParserTest(unittest.TestCase):
                 self.assertEqual(
                     output_path.read_text(encoding="utf-8"),
                     f"found=true\nrules-request={expected_rules}\nfps={expected_fps}\n"
-                    f"languages={expected_languages}\nmode=light\nparams={{}}\n",
+                    f"languages={expected_languages}\nmode=light\nparams={{}}\n"
+                    "baseline-overrides=\ncandidate-overrides=\n",
                 )
 
     def test_split_params_cuts_the_line_at_the_flag(self):
@@ -259,7 +263,8 @@ class PvfCommentParserTest(unittest.TestCase):
                 self.assertEqual(
                     output_path.read_text(encoding="utf-8"),
                     f"found=true\nrules-request={expected_rules}\nfps=false\n"
-                    f"languages=[]\nmode={expected_mode}\nparams={expected_params}\n",
+                    f"languages=[]\nmode={expected_mode}\nparams={expected_params}\n"
+                    "baseline-overrides=\ncandidate-overrides=\n",
                 )
 
     def test_main_params_only_apply_to_the_pvf_line(self):
@@ -271,7 +276,57 @@ class PvfCommentParserTest(unittest.TestCase):
                     main()
             self.assertEqual(
                 output_path.read_text(encoding="utf-8"),
-                'found=true\nrules-request=\nfps=false\nlanguages=["java"]\nmode=light\nparams={"a":"1"}\n',
+                'found=true\nrules-request=\nfps=false\nlanguages=["java"]\nmode=light\nparams={"a":"1"}\n'
+                'baseline-overrides=\ncandidate-overrides=\n',
+            )
+
+
+    def test_parse_overrides_sides_and_repeated_artifacts(self):
+        self.assertEqual(
+            _parse_overrides("udg-java-server:1.0.0.91038"),
+            ("udg-java-server:1.0.0.91038", "udg-java-server:1.0.0.91038"),
+        )
+        self.assertEqual(
+            _parse_overrides("baseline:udg-java-server:1.0.0.91038 candidate:udg-java-server:1.0.0.91042"),
+            ("udg-java-server:1.0.0.91038", "udg-java-server:1.0.0.91042"),
+        )
+        self.assertEqual(
+            _parse_overrides("udg-java-server:1 candidate:udg-java-server:2"),
+            ("udg-java-server:1", "udg-java-server:2"),
+        )
+        self.assertEqual(_parse_overrides("not-a-pair"), ("", ""))
+
+    def test_main_overrides_outputs(self):
+        comment = (
+            "/pvf S123 --params candidate:sonar.java.internal.semsitter.enabled "
+            "--overrides candidate:udg-java-server:1.0.0.91038"
+        )
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            output_path = pathlib.Path(tmp_dir) / "output"
+            with patch.dict(os.environ, {"GITHUB_OUTPUT": str(output_path)}):
+                with patch("sys.argv", ["pvf_comment_parser.py", "--comment=" + comment]):
+                    main()
+            self.assertEqual(
+                output_path.read_text(encoding="utf-8"),
+                "found=true\nrules-request=S123\nfps=false\nlanguages=[]\nmode=light\n"
+                'params={"candidate:sonar.java.internal.semsitter.enabled":"true"}\n'
+                "baseline-overrides=\n"
+                "candidate-overrides=udg-java-server:1.0.0.91038\n",
+            )
+
+    def test_quoted_overrides_inside_params_is_not_split(self):
+        comment = '/pvf --params sonar.args="-x --overrides y"'
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            output_path = pathlib.Path(tmp_dir) / "output"
+            with patch.dict(os.environ, {"GITHUB_OUTPUT": str(output_path)}):
+                with patch("sys.argv", ["pvf_comment_parser.py", "--comment=" + comment]):
+                    main()
+            self.assertEqual(
+                output_path.read_text(encoding="utf-8"),
+                "found=true\nrules-request=\nfps=false\nlanguages=[]\nmode=light\n"
+                'params={"sonar.args":"-x --overrides y"}\n'
+                "baseline-overrides=\n"
+                "candidate-overrides=\n",
             )
 
 

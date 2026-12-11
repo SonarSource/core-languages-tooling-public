@@ -67,6 +67,17 @@ spaces. Only the `/pvf` line is read.
 produces `rules-request=S123`, `mode=full` and
 `params={"sonar.java.internal.semsitter.enabled":"true","sonar.java.internal.semsitter.fullSources":"path/to/sources"}`.
 
+A `baseline:` or `candidate:` prefix on a `--params` key limits that property to one side. The host
+workflow forwards `params` unchanged. PVF applies an unprefixed key to both sides.
+
+`--overrides` takes `artifactId:version` tokens. A `baseline:` or `candidate:` prefix limits a token
+to that side, and a token without a prefix applies to both. The outputs are the semicolon-separated
+strings PVF reads as `baseline-overrides` and `candidate-overrides`.
+
+```
+/pvf --params candidate:sonar.java.internal.semsitter.enabled --overrides candidate:udg-java-server:1.0.0.91038
+```
+
 ## Outputs
 
 | Output | Description |
@@ -77,6 +88,8 @@ produces `rules-request=S123`, `mode=full` and
 | `languages` | JSON array of language tokens from the comment |
 | `mode` | `light` by default, or `full` when the `full` or `FULL` flag is present |
 | `params` | JSON object of the properties given after `--params`; `{}` when there are none |
+| `baseline-overrides` | Semicolon-separated `artifactId:version` pairs for the baseline; empty when `--overrides` sets none |
+| `candidate-overrides` | Semicolon-separated `artifactId:version` pairs for the candidate; empty when `--overrides` sets none |
 
 ## Requirements
 
