@@ -103,9 +103,22 @@ projects.
 Each artifact contains `.sarif` result files relative to its `actual`
 directory, for example `project/report.sarif`. The action copies these files
 into the detected `expected` directory. Other files and symlinks are ignored,
-and existing expectations for projects absent from the artifacts are kept.
-The update fails if no regular SARIF file was downloaded or if a destination
-path contains a symlink.
+and non-SARIF expectation files are kept. For each top-level project directory
+represented by SARIF results, the action removes its old SARIF expectations
+before copying the combined results for that project. This deletes stale rules
+while preserving projects absent from the artifacts. For example, a test job
+whose results already match its expectations might not upload an artifact.
+Its expectations stay unchanged, as do PR-analysis results absent from the artifacts. Each uploaded
+project must contain all its current results. Root-level SARIF files are copied
+without clearing other files.
+
+A project with no SARIF result files keeps its existing expectations. This
+includes a project whose last reported issue disappears. This case is not
+supported by this action.
+
+Missing downloads, failed downloads, and artifacts without SARIF results fail
+before expectations change. Symlinks in the expected path and conflicting
+artifact paths also cause an error before expectations change.
 
 ## Behavior
 

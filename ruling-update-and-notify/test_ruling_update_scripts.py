@@ -39,7 +39,7 @@ class SyncArtifactsTests(unittest.TestCase):
         self.assertFalse((self.expected / "expected").exists())
         self.assertFalse(self.artifacts.exists())
 
-    def test_merges_disjoint_artifacts_without_deleting_other_projects(self) -> None:
+    def test_merges_disjoint_artifacts_without_deleting_absent_projects(self) -> None:
         # download-artifact keeps multiple artifacts isolated to avoid extraction races.
         self.write_artifact("actual_linux/project/report.sarif", "from linux job")
         self.write_artifact("actual_windows/windows-project/report.sarif", "from windows job")
@@ -105,7 +105,7 @@ class SyncArtifactsTests(unittest.TestCase):
             sync_ruling_artifacts.sync_artifacts(root / expected_root, artifacts, "success")
 
             self.assertEqual((expected / "project/python-S100.sarif").read_text(), "new")
-            self.assertEqual((expected / "project/python-S200.sarif").read_text(), "unchanged")
+            self.assertFalse((expected / "project/python-S200.sarif").exists())
             self.assertEqual((expected / "project/python-S300.sarif").read_text(), "added")
             self.assertFalse((expected / "expected").exists())
             self.assertFalse(artifacts.exists())
@@ -134,6 +134,58 @@ class SyncArtifactsTests(unittest.TestCase):
         self.write_artifact("project/notes.txt")
         with self.assertRaisesRegex(RuntimeError, "no regular SARIF result files"):
             sync_ruling_artifacts.sync_artifacts(self.expected, self.artifacts, "success")
+
+    def test_partial_matrix_snapshot_preserves_passing_and_pr_analysis_projects(self) -> None:
+        (self.expected / "prAnalysis").mkdir()
+        (self.expected / "prAnalysis/report.sarif").write_text("pr analysis")
+        (self.expected / "project/stale.sarif").write_text("stale")
+        self.write_artifact("actual_failed/project/report.sarif", "updated")
+
+        sync_ruling_artifacts.sync_artifacts(self.expected, self.artifacts, "success")
+
+        self.assertFalse((self.expected / "project/stale.sarif").exists())
+        self.assertEqual((self.expected / "project/report.sarif").read_text(), "updated")
+        self.assertEqual((self.expected / "unrelated/report.sarif").read_text(), "unrelated")
+        self.assertEqual((self.expected / "prAnalysis/report.sarif").read_text(), "pr analysis")
+
+    def test_empty_project_directory_preserves_expectations(self) -> None:
+        self.write_artifact("actual_failed/unrelated/report.sarif", "updated")
+        (self.artifacts / "actual_failed/project").mkdir()
+
+        sync_ruling_artifacts.sync_artifacts(self.expected, self.artifacts, "success")
+
+        self.assertEqual((self.expected / "project/report.sarif").read_text(), "old")
+        self.assertEqual((self.expected / "unrelated/report.sarif").read_text(), "updated")
+
+    def test_symlinked_expected_ancestor_preserves_target(self) -> None:
+        linked_resources = self.root / "linked-resources"
+        linked_resources.symlink_to(self.resources, target_is_directory=True)
+        self.write_artifact("project/report.sarif", "new")
+        with self.assertRaisesRegex(RuntimeError, "symlink"):
+            sync_ruling_artifacts.sync_artifacts(
+                linked_resources / "expected", self.artifacts, "success"
+            )
+        self.assertEqual((self.expected / "project/report.sarif").read_text(), "old")
+        self.assertEqual((self.expected / "unrelated/report.sarif").read_text(), "unrelated")
+
+    def test_conflicting_artifact_paths_preserve_expectations(self) -> None:
+        self.write_artifact("actual_linux/new/report.sarif", "new")
+        self.write_artifact("actual_windows/new/report.sarif/nested.sarif", "nested")
+        with self.assertRaisesRegex(RuntimeError, "Conflicting result paths"):
+            sync_ruling_artifacts.sync_artifacts(self.expected, self.artifacts, "success")
+        self.assertEqual((self.expected / "project/report.sarif").read_text(), "old")
+        self.assertEqual((self.expected / "unrelated/report.sarif").read_text(), "unrelated")
+        self.assertFalse((self.expected / "new").exists())
+
+    def test_invalid_isolated_artifact_preserves_expectations(self) -> None:
+        self.write_artifact("actual_linux/project/report.sarif", "new")
+        (self.artifacts / "actual_windows").mkdir()
+
+        with self.assertRaisesRegex(RuntimeError, "no regular SARIF"):
+            sync_ruling_artifacts.sync_artifacts(self.expected, self.artifacts, "success")
+
+        self.assertEqual((self.expected / "project/report.sarif").read_text(), "old")
+        self.assertTrue((self.expected / "unrelated/report.sarif").exists())
 
     def test_rejects_missing_expected_directory(self) -> None:
         self.write_artifact("project/report.sarif")

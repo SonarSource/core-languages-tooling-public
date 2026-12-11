@@ -4,8 +4,11 @@ The action merges ``actual_*`` artifacts into ``ARTIFACT_DIRECTORY``. Each
 artifact contains the generated results relative to the actual directory, so
 ``project/report.sarif`` updates ``<expected-root>/project/report.sarif``. This
 script validates the download, copies only regular SARIF files, and
-removes the temporary directory. Expectations for projects absent from the
-artifacts are kept. A later step commits the updated expectations to the PR branch.
+removes the temporary directory. It replaces SARIF expectations only under
+project directories named by incoming result paths.
+For example, project/report.sarif replaces that project's old SARIF files;
+other project directories remain unchanged. A later step commits the update
+to the PR branch.
 """
 
 from __future__ import annotations
@@ -56,7 +59,9 @@ def has_symlink(root: Path, relative_path: Path) -> bool:
     return False
 
 
-def validate_download(artifact_directory: Path, download_outcome: str) -> list[tuple[Path, Path]]:
+def validate_download(
+    artifact_directory: Path, download_outcome: str
+) -> tuple[list[tuple[Path, Path]], set[str]]:
     if download_outcome != "success":
         print_diagnostics()
         raise RuntimeError(f"Failed to download artifacts (outcome: {download_outcome})")
@@ -70,26 +75,56 @@ def validate_download(artifact_directory: Path, download_outcome: str) -> list[t
         if child.is_dir() and not child.is_symlink() and child.name.startswith("actual_")
     )
     roots = isolated or [artifact_directory]
-    result_files = [
-        (root, relative_path)
-        for root in roots
-        for relative_path in find_result_files(root)
-    ]
-    if not result_files:
-        raise RuntimeError("Downloaded artifacts contain no regular SARIF result files")
-    return result_files
+    result_files = []
+    covered_projects = set()
+    for root in roots:
+        files = find_result_files(root)
+        if not files:
+            raise RuntimeError("Downloaded artifacts contain no regular SARIF result files")
+        covered_projects.update(path.parts[0] for path in files if len(path.parts) > 1)
+        result_files.extend((root, relative_path) for relative_path in files)
+    return result_files, covered_projects
+
+
+def validate_destinations(
+    expected_root: Path, result_files: list[tuple[Path, Path]]
+) -> list[Path]:
+    """Validate the complete destination tree before removing any expectations."""
+    if not expected_root.is_dir():
+        raise RuntimeError(f"Expected ruling directory does not exist: {expected_root}")
+    if any(path.is_symlink() for path in (expected_root, *expected_root.parents)):
+        raise RuntimeError(f"Refusing to write through a symlink: {expected_root}")
+    existing_paths = list(expected_root.rglob("*"))
+    if any(path.is_symlink() for path in existing_paths):
+        raise RuntimeError(f"Refusing to write through a symlink: {expected_root}")
+    incoming_paths = {relative_path for _, relative_path in result_files}
+    for relative_path in incoming_paths:
+        if any(parent in incoming_paths for parent in relative_path.parents):
+            raise RuntimeError(f"Conflicting result paths: {relative_path}")
+        destination = expected_root / relative_path
+        if destination.exists() and not destination.is_file():
+            raise RuntimeError(f"Result destination is not a regular file: {destination}")
+        if any(parent.is_file() for parent in destination.parents):
+            raise RuntimeError(f"Result parent is not a directory: {destination}")
+    return existing_paths
 
 
 def sync_artifacts(expected_root: Path, artifact_directory: Path, download_outcome: str) -> None:
     try:
-        result_files = validate_download(artifact_directory, download_outcome)
-        if not expected_root.is_dir():
-            raise RuntimeError(f"Expected ruling directory does not exist: {expected_root}")
+        result_files, covered_projects = validate_download(artifact_directory, download_outcome)
+        existing_paths = validate_destinations(expected_root, result_files)
+        # Validate the entire download before removing expectations. Clear once so
+        # disjoint artifacts do not erase each other's results.
+        for path in existing_paths:
+            if (
+                path.suffix == RESULT_SUFFIX and path.is_file()
+                and len(path.relative_to(expected_root).parts) > 1
+                and path.relative_to(expected_root).parts[0] in covered_projects
+            ):
+                path.unlink()
         print(f"Copying {len(result_files)} result files into {expected_root}")
         for source_root, relative_path in result_files:
             destination = expected_root / relative_path
-            if has_symlink(expected_root, relative_path):
-                raise RuntimeError(f"Refusing to write through a symlink: {destination}")
             destination.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(source_root / relative_path, destination)
     finally:
