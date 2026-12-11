@@ -16,6 +16,9 @@ full mode. Rule filters work in either mode, for example `/pvf S123` or `/pvf fu
 The action always forwards the parsed mode as `-f mode=light` or `-f mode=full`;
 the host workflow must declare a `mode` input and forward it to PVF.
 
+Use `/pvf fps` to opt in to FPS. The action sends `run-fps=true` to the host workflow
+when the flag is present. The host workflow must declare the `run-fps` input.
+
 `/pvf --params key=value flag` hands scanner properties to the analyzers, see
 [`pvf-comment`](../pvf-comment#analyzer-parameters). They are forwarded as
 `-f extra-scanner-properties=<JSON object>` only when the comment has any, so a host workflow

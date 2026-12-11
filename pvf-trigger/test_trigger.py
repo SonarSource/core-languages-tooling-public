@@ -4,7 +4,7 @@ import json
 import os
 import subprocess
 import unittest
-from contextlib import redirect_stderr
+from contextlib import redirect_stderr, redirect_stdout
 from io import StringIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -134,6 +134,24 @@ class TriggerPvfTests(unittest.TestCase):
         with self.assertRaisesRegex(TriggerError, "/pvf needs write access .* alice has read access"):
             trigger_pvf(WorkflowInputs(REPO, "42", required_permission="write", comment_author="alice"))
         self.gh.assert_called_once_with(*PERMISSION_CALL.args)
+
+    def test_cli_forwards_run_fps_only_when_true(self) -> None:
+        for value, fps_args in (("true", ("-f", "run-fps=true")), ("false", ())):
+            with self.subTest(run_fps=value), redirect_stdout(StringIO()):
+                self.gh.side_effect = [
+                    PULL, "200\n", '{"artifacts": [{"name": "native", "expired": false}]}', "Dispatched\n",
+                ]
+                status = main([
+                    "--repository", REPO, "--pr-number", "42", "--executable-artifact", "native",
+                    "--rules-request=S123", "--mode=full", f"--run-fps={value}",
+                ])
+                self.assertEqual(status, 0)
+                self.assertEqual(self.gh.call_args.args, (
+                    "workflow", "run", "performance-validation.yml", "--repo", REPO, "--ref", "feature/pvf",
+                    "-f", "uploaded-executable-run-id=200", "-f", "executable-artifact=native",
+                    "-f", "rules-request=S123", "-f", "mode=full", "-f", "pr-number=42",
+                    "-f", "run-description=Faster checks: S123", *fps_args,
+                ))
 
     def test_fails_when_no_build_uploaded_the_candidate(self) -> None:
         self.gh.side_effect = [PULL, "300\n", subprocess.CalledProcessError(1, "gh run download")]
