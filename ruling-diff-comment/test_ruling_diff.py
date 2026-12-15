@@ -249,7 +249,7 @@ class RulingDiffCLITest(unittest.TestCase):
                     "--head-sha", "head",
                 ])
             self.assertEqual(output_file.read_text(encoding="utf-8"), "enhanced markdown")
-            generate.assert_called_once_with("base", "head", None, io.RULING_SOURCES_SUBMODULE)
+            generate.assert_called_once_with("base", "head", None, io.RULING_SOURCES_SUBMODULE, {})
             post.assert_not_called()
 
     def test_output_file_accepts_tmp_when_tmpdir_differs(self) -> None:
@@ -320,7 +320,7 @@ class RulingDiffCLITest(unittest.TestCase):
             comment = cli.generate_comment("base", "head", "custom/expected", "its/sources")
         self.assertEqual(comment, f"enhanced markdown\n\n{cli.REVIEW_TIME_SURVEY}")
         changed.assert_called_once_with("base", "head", "custom/expected")
-        io_factory.assert_called_once_with("custom/expected", "its/sources")
+        io_factory.assert_called_once_with("custom/expected", "its/sources", None)
         build.assert_called_once_with(["ruling.sarif"], "base", "head", io_factory.return_value)
         render.assert_called_once_with(["diff"])
         enhance.assert_called_once_with("markdown", ["diff"])
@@ -958,11 +958,58 @@ class BuildRuleDiffsWithIOTest(unittest.TestCase):
         self.assertEqual(len(diffs[0].snippets), 1)
         self.assertEqual(
             diffs[0].snippets[0].body,
-            "(source file not found in checkout: a.py)",
+            "(source file unavailable in checkout: a.py; check source path and encoding)",
         )
 
 
 class SourceLoadingTest(unittest.TestCase):
+    def test_project_encodings_preserve_source_bytes(self) -> None:
+        from ruling_diff_core_lib.snippet_generation import create_issue_snippet
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            root = pathlib.Path(tmp_dir)
+            encodings = {"legacy": "windows-1252", "modern": "utf-8"}
+            for project, encoding in encodings.items():
+                directory = root / project
+                directory.mkdir()
+                source = directory / "sample.py"
+                original = "# café €\n".encode(encoding)
+                source.write_bytes(original)
+                snippet = create_issue_snippet(
+                    project=project, file_path="sample.py", change_kind="added",
+                    source_cache={}, io=io.GitHubActionIO(
+                        sources_root=tmp_dir, project_encodings=encodings
+                    ), location=IssueLocation(1),
+                )
+                self.assertIn("café €", snippet.body)
+                self.assertEqual(source.read_bytes(), original)
+
+    def test_decode_failure_and_cache_encoding_isolation(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            source = pathlib.Path(tmp_dir) / "sample.py"
+            source.write_bytes(b"caf\xe9")
+            cache = {}
+            with self.assertLogs(level="WARNING") as logs:
+                self.assertIsNone(load_source_lines_with_cache(cache, str(source), tmp_dir))
+            for text in (str(source), "utf-8", "project-encodings"):
+                self.assertIn(text, logs.output[0])
+            self.assertIsNone(load_source_lines_with_cache(cache, str(source), tmp_dir))
+            self.assertEqual(load_source_lines_with_cache(cache, str(source), tmp_dir, "windows-1252"), ["café"])
+            self.assertEqual(source.read_bytes(), b"caf\xe9")
+
+    def test_default_encoding_is_utf8(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            source = pathlib.Path(tmp_dir) / "sample.py"
+            source.write_bytes("你好 €".encode("utf-8"))
+            self.assertEqual(load_source_lines_with_cache({}, str(source), tmp_dir), ["你好 €"])
+
+    def test_encoding_configuration_validation(self) -> None:
+        import argparse
+        from ruling_diff import parse_project_encodings
+        self.assertEqual(parse_project_encodings('{"legacy": "windows-1252"}'), {"legacy": "windows-1252"})
+        for value in ('[]', '{"p": 42}', '{"p": "unknown-codec"}', '{"p": "base64_codec"}', '{"p": "rot13"}', 'invalid'):
+            with self.subTest(value=value), self.assertRaises(argparse.ArgumentTypeError):
+                parse_project_encodings(value)
+
     def test_rejects_paths_outside_source_root(self) -> None:
         with tempfile.TemporaryDirectory() as tmp_dir:
             root = pathlib.Path(tmp_dir) / "allowed"

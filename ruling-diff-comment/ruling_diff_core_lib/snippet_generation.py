@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import logging
+
 from pathlib import Path
 
 from ruling_diff_core_lib.models_and_constants import (
@@ -202,9 +204,10 @@ def create_issue_snippet(
         if project == "project"
         else PROJECT_SOURCE_OVERRIDES.get(project, f"{io.sources_root}/{project}")
     )
-    lines = load_source_lines_with_cache(source_cache, source_path, source_root)
+    encoding = getattr(io, "project_encodings", {}).get(project, "utf-8")
+    lines = load_source_lines_with_cache(source_cache, source_path, source_root, encoding)
     body = (
-        f"(source file not found in checkout: {file_path})"
+        f"(source file unavailable in checkout: {file_path}; check source path and encoding)"
         if lines is None
         else render_snippet(lines, location)
     )
@@ -217,18 +220,25 @@ def create_issue_snippet(
 
 
 def load_source_lines_with_cache(
-    cache: SourceCache, path: str, source_root: str
+    cache: SourceCache, path: str, source_root: str, encoding: str = "utf-8"
 ) -> OptionalSourceLines:
-    if path not in cache:
+    key = (path, encoding)
+    if key not in cache:
         resolved = Path(path).resolve()
         root = Path(source_root).resolve()
         if not resolved.is_relative_to(root):
-            cache[path] = None
+            cache[key] = None
             return None
         try:
-            content = resolved.read_text(encoding="utf-8")
+            content = resolved.read_text(encoding=encoding)
         except FileNotFoundError:
-            cache[path] = None
+            cache[key] = None
+        except UnicodeDecodeError:
+            logging.warning(
+                "Cannot decode source file %s with encoding %s; source snippet omitted. "
+                "Check project-encodings for this ruling project.", path, encoding,
+            )
+            cache[key] = None
         else:
-            cache[path] = content.splitlines()
-    return cache[path]
+            cache[key] = content.splitlines()
+    return cache[key]

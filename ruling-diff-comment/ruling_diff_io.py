@@ -29,9 +29,11 @@ class GitHubActionIO:
         self,
         ruling_root: str | None = None,
         sources_root: str = RULING_SOURCES_SUBMODULE,
+        project_encodings: dict[str, str] | None = None,
     ):
         self.ruling_root = ruling_root
         self.sources_root = sources_root
+        self.project_encodings = dict(project_encodings or {})
 
     def load_sarif_at_ref(self, path: str, ref: str) -> OptionalSarifReport:
         return load_sarif_at_ref(path, ref)
