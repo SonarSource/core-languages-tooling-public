@@ -18,7 +18,7 @@ outputs:
     description: 'PVF rules-request when found=true. Empty means all rules. Unused when found=false.'
     value: ${{ steps.parse.outputs.rules-request }}
   fps:
-    description: 'Whether the fps flag was present (true or false)'
+    description: 'Whether the fps should be run (true or false), defaults to true'
     value: ${{ steps.parse.outputs.fps }}
   languages:
     description: 'JSON array of language tokens from the comment'
