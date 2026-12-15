@@ -227,32 +227,33 @@ def load_source_lines_with_cache(
     if errors not in ("strict", "replace"):
         raise ValueError("source decoding errors must be strict or replace")
     key = (path, source_root, encoding, errors)
-    if key not in cache:
-        resolved = Path(path).resolve()
-        root = Path(source_root).resolve()
-        if not resolved.is_relative_to(root):
+    if key in cache:
+        return cache[key]
+    resolved = Path(path).resolve()
+    root = Path(source_root).resolve()
+    if not resolved.is_relative_to(root):
+        cache[key] = None
+        return None
+    try:
+        content = resolved.read_text(encoding=encoding)
+    except FileNotFoundError:
+        cache[key] = None
+    except UnicodeDecodeError:
+        if errors == "strict":
+            logging.warning(
+                "Cannot decode source file %s with encoding %s; source snippet omitted. "
+                "Check project-encodings for this ruling project.", path, encoding,
+            )
             cache[key] = None
-            return None
-        try:
-            content = resolved.read_text(encoding=encoding)
-        except FileNotFoundError:
-            cache[key] = None
-        except UnicodeDecodeError:
-            if errors == "strict":
-                logging.warning(
-                    "Cannot decode source file %s with encoding %s; source snippet omitted. "
-                    "Check project-encodings for this ruling project.", path, encoding,
-                )
-                cache[key] = None
-            else:
-                logging.warning(
-                    "Replacing undecodable bytes in source file %s with encoding %s.",
-                    path, encoding,
-                )
-                try:
-                    cache[key] = resolved.read_text(encoding=encoding, errors="replace").splitlines()
-                except FileNotFoundError:
-                    cache[key] = None
         else:
-            cache[key] = content.splitlines()
+            logging.warning(
+                "Replacing undecodable bytes in source file %s with encoding %s.",
+                path, encoding,
+            )
+            try:
+                cache[key] = resolved.read_text(encoding=encoding, errors="replace").splitlines()
+            except FileNotFoundError:
+                cache[key] = None
+    else:
+        cache[key] = content.splitlines()
     return cache[key]
