@@ -178,3 +178,22 @@ This action does not dispatch or rerun workflows itself.
 ## License
 
 Copyright 2024-2025 SonarSource SA.
+
+## Project source encodings
+
+Set `project-encodings` to a JSON object whose keys are the exact ruling project
+keys (the directories below `expected`) and whose values are Python text encoding
+names. For example:
+
+```yaml
+with:
+  project-encodings: '{"legacy-project": "windows-1252", "modern-project": "utf-8"}'
+```
+
+Unspecified projects use UTF-8. For root-level reports, use the key `project`.
+The update action forwards this input to the diff comment action. Local previews
+accept the same JSON with `--project-encodings`.
+Invalid configuration fails with an argument diagnostic. If a source file cannot
+be decoded, the action logs its path and encoding and shows an unavailable-source
+placeholder. Other snippets remain available. Source files are never rewritten
+or transcoded.

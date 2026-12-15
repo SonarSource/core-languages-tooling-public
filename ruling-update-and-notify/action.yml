@@ -3,6 +3,10 @@ description: 'Commits ruling artifact updates directly to the triggering PR bran
 author: 'SonarSource'
 
 inputs:
+  project-encodings:
+    description: 'JSON object mapping ruling project keys to source encodings; unspecified projects use UTF-8'
+    required: false
+    default: '{}'
   ruling-failed:
     description: 'Whether the ruling test failed (true/false)'
     required: true
@@ -115,5 +119,6 @@ runs:
         base-sha: ${{ steps.commit-ruling-update.outputs.update-base-sha }}
         head-sha: ${{ steps.commit-ruling-update.outputs.update-sha }}
         sources-root: ${{ steps.ruling-paths.outputs.sources-root }}
+        project-encodings: ${{ inputs.project-encodings }}
       env:
         GH_TOKEN: ${{ github.token }}

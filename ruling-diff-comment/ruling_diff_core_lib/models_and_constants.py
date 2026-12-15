@@ -32,7 +32,7 @@ SarifReport = dict[str, list[IssueLocation]]
 OptionalSarifReport = SarifReport | None
 SourceLines = list[str]
 OptionalSourceLines = SourceLines | None
-SourceCache = dict[str, OptionalSourceLines]
+SourceCache = dict[tuple[str, str], OptionalSourceLines]
 
 
 class RulingDiffIO(Protocol):

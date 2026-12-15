@@ -2,6 +2,10 @@ name: 'Ruling Diff Comment'
 description: 'Posts a human-readable summary of ruling file changes on PRs'
 
 inputs:
+  project-encodings:
+    description: 'JSON object mapping ruling project keys to source encodings; unspecified projects use UTF-8'
+    required: false
+    default: '{}'
   pr-number:
     description: 'Pull request number'
     required: true
@@ -35,6 +39,7 @@ runs:
         REPOSITORY: ${{ inputs.repository }}
         BASE_SHA: ${{ inputs.base-sha }}
         HEAD_SHA: ${{ inputs.head-sha }}
+        PROJECT_ENCODINGS: ${{ inputs.project-encodings }}
         SOURCES_ROOT: ${{ inputs.sources-root }}
         UV_PYTHON_PREFERENCE: only-managed
       run: |
@@ -48,4 +53,5 @@ runs:
           --repository "$REPOSITORY" \
           --base-sha "$BASE_SHA" \
           --head-sha "$HEAD_SHA" \
-          --sources-root "$SOURCES_ROOT"
+          --sources-root "$SOURCES_ROOT" \
+          --project-encodings "$PROJECT_ENCODINGS"

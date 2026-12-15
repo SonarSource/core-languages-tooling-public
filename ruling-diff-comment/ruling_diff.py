@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import logging
 import os
 import sys
@@ -32,6 +33,23 @@ def configure_logging() -> None:
     logging.basicConfig(level=level, format="%(asctime)s %(levelname)s %(message)s")
 
 
+def parse_project_encodings(value: str) -> dict[str, str]:
+    try:
+        encodings = json.loads(value)
+        if not isinstance(encodings, dict):
+            raise ValueError("expected a JSON object")
+        for encoding in encodings.values():
+            if not isinstance(encoding, str) or not encoding:
+                raise ValueError("encoding names must be nonempty strings")
+            # Verify that this is a text codec, not a binary transform.
+            "".encode(encoding)
+        return encodings
+    except (ValueError, LookupError, TypeError) as error:
+        raise argparse.ArgumentTypeError(
+            "project encodings must be a JSON object mapping project keys to text encoding names"
+        ) from error
+
+
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description="Generate a ruling diff comment and post it or preview it locally"
@@ -58,6 +76,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         "--sources-root",
         default=RULING_SOURCES_SUBMODULE,
         help="Path to sources directory"
+    )
+    parser.add_argument(
+        "--project-encodings", type=parse_project_encodings, default={},
+        help='JSON object mapping ruling project keys to source encodings (default: UTF-8)',
     )
     args = parser.parse_args(argv)
     if not (args.dry_run or args.output_file):
@@ -99,6 +121,7 @@ def generate_comment(
     head_sha: str,
     ruling_root: str | None = None,
     sources_root: str = RULING_SOURCES_SUBMODULE,
+    project_encodings: dict[str, str] | None = None,
 ) -> str | None:
     changed_files = get_changed_ruling_files(
         base_sha, head_sha, ruling_root
@@ -108,7 +131,7 @@ def generate_comment(
         return None
 
     logging.info("Found %d changed ruling report files", len(changed_files))
-    io = GitHubActionIO(ruling_root, sources_root)
+    io = GitHubActionIO(ruling_root, sources_root, project_encodings)
     rule_diffs = build_rule_diffs(
         changed_files,
         base_sha,
@@ -150,7 +173,7 @@ def main(argv: list[str] | None = None) -> None:
         return
 
     comment = generate_comment(
-        args.base_sha, args.head_sha, args.ruling_root, args.sources_root
+        args.base_sha, args.head_sha, args.ruling_root, args.sources_root, args.project_encodings
     )
     if args.dry_run:
         if comment:
