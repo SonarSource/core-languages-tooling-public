@@ -227,7 +227,8 @@ class ActionValidationTests(unittest.TestCase):
         script = "\n".join(line[8:] for line in step.split("      run: |\n", 1)[1].splitlines())
         environment = {
             **os.environ, "RULING_FAILED": "true", "PR_NUMBER": "123",
-            "PR_HEAD_REPOSITORY": "owner/repo", "GITHUB_REPOSITORY": "owner/repo", **overrides,
+            "PR_HEAD_REPOSITORY": "owner/repo", "GITHUB_REPOSITORY": "owner/repo",
+            "SOURCE_DECODING_ERRORS": "strict", **overrides,
         }
         return subprocess.run(
             ("bash", "-e", "-c", script), env=environment, capture_output=True, text=True,
@@ -238,6 +239,22 @@ class ActionValidationTests(unittest.TestCase):
             with self.subTest(failed=failed):
                 result = self.run_validation(RULING_FAILED=failed)
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_source_decoding_errors_validation_and_forwarding(self) -> None:
+        for mode in ("strict", "replace"):
+            with self.subTest(mode=mode):
+                result = self.run_validation(SOURCE_DECODING_ERRORS=mode)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        for mode in ("", "ignore", "REPLACE"):
+            with self.subTest(mode=mode):
+                result = self.run_validation(SOURCE_DECODING_ERRORS=mode, RULING_FAILED="false")
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("source-decoding-errors must be strict or replace", result.stdout)
+        action = Path(__file__).with_name("action.yml").read_text()
+        self.assertIn("source-decoding-errors: ${{ inputs.source-decoding-errors }}", action)
+        self.assertIn("SOURCE_DECODING_ERRORS: ${{ inputs.source-decoding-errors }}", action)
+        self.assertIn("source-decoding-errors:\n    description:", action)
+        self.assertIn("    default: 'strict'", action)
 
     def test_rejects_invalid_ruling_failed(self) -> None:
         result = self.run_validation(RULING_FAILED="typo")

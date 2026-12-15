@@ -81,6 +81,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         "--project-encodings", type=parse_project_encodings, default={},
         help='JSON object mapping ruling project keys to source encodings (default: UTF-8)',
     )
+    parser.add_argument(
+        "--source-decoding-errors", choices=("strict", "replace"), default="strict",
+        help="How to handle undecodable source bytes (default: strict)",
+    )
     args = parser.parse_args(argv)
     if not (args.dry_run or args.output_file):
         for argument in ("pr_number", "repository"):
@@ -122,6 +126,7 @@ def generate_comment(
     ruling_root: str | None = None,
     sources_root: str = RULING_SOURCES_SUBMODULE,
     project_encodings: dict[str, str] | None = None,
+    source_decoding_errors: str = "strict",
 ) -> str | None:
     changed_files = get_changed_ruling_files(
         base_sha, head_sha, ruling_root
@@ -131,7 +136,7 @@ def generate_comment(
         return None
 
     logging.info("Found %d changed ruling report files", len(changed_files))
-    io = GitHubActionIO(ruling_root, sources_root, project_encodings)
+    io = GitHubActionIO(ruling_root, sources_root, project_encodings, source_decoding_errors)
     rule_diffs = build_rule_diffs(
         changed_files,
         base_sha,
@@ -173,7 +178,8 @@ def main(argv: list[str] | None = None) -> None:
         return
 
     comment = generate_comment(
-        args.base_sha, args.head_sha, args.ruling_root, args.sources_root, args.project_encodings
+        args.base_sha, args.head_sha, args.ruling_root, args.sources_root,
+        args.project_encodings, args.source_decoding_errors,
     )
     if args.dry_run:
         if comment:

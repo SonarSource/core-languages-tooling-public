@@ -30,7 +30,11 @@ class GitHubActionIO:
         ruling_root: str | None = None,
         sources_root: str = RULING_SOURCES_SUBMODULE,
         project_encodings: dict[str, str] | None = None,
+        source_decoding_errors: str = "strict",
     ):
+        if source_decoding_errors not in ("strict", "replace"):
+            raise ValueError("source_decoding_errors must be strict or replace")
+        self.source_decoding_errors = source_decoding_errors
         self.ruling_root = ruling_root
         self.sources_root = sources_root
         self.project_encodings = dict(project_encodings or {})

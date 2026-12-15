@@ -7,6 +7,10 @@ inputs:
     description: 'JSON object mapping ruling project keys to source encodings; unspecified projects use UTF-8'
     required: false
     default: '{}'
+  source-decoding-errors:
+    description: 'How to handle undecodable source bytes: strict or replace'
+    required: false
+    default: 'strict'
   ruling-failed:
     description: 'Whether the ruling test failed (true/false)'
     required: true
@@ -26,11 +30,16 @@ runs:
       shell: bash
       env:
         RULING_FAILED: ${{ inputs.ruling-failed }}
+        SOURCE_DECODING_ERRORS: ${{ inputs.source-decoding-errors }}
         PR_NUMBER: ${{ github.event.pull_request.number }}
         PR_HEAD_REPOSITORY: ${{ github.event.pull_request.head.repo.full_name }}
       run: |
         if [[ "$RULING_FAILED" != true && "$RULING_FAILED" != false ]]; then
           echo "::error::ruling-failed must be true or false"
+          exit 1
+        fi
+        if [[ "$SOURCE_DECODING_ERRORS" != strict && "$SOURCE_DECODING_ERRORS" != replace ]]; then
+          echo "::error::source-decoding-errors must be strict or replace"
           exit 1
         fi
         if [[ -z "$PR_NUMBER" ]]; then
@@ -120,5 +129,6 @@ runs:
         head-sha: ${{ steps.commit-ruling-update.outputs.update-sha }}
         sources-root: ${{ steps.ruling-paths.outputs.sources-root }}
         project-encodings: ${{ inputs.project-encodings }}
+        source-decoding-errors: ${{ inputs.source-decoding-errors }}
       env:
         GH_TOKEN: ${{ github.token }}

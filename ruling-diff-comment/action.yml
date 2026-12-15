@@ -6,6 +6,10 @@ inputs:
     description: 'JSON object mapping ruling project keys to source encodings; unspecified projects use UTF-8'
     required: false
     default: '{}'
+  source-decoding-errors:
+    description: 'How to handle undecodable source bytes: strict or replace'
+    required: false
+    default: 'strict'
   pr-number:
     description: 'Pull request number'
     required: true
@@ -40,6 +44,7 @@ runs:
         BASE_SHA: ${{ inputs.base-sha }}
         HEAD_SHA: ${{ inputs.head-sha }}
         PROJECT_ENCODINGS: ${{ inputs.project-encodings }}
+        SOURCE_DECODING_ERRORS: ${{ inputs.source-decoding-errors }}
         SOURCES_ROOT: ${{ inputs.sources-root }}
         UV_PYTHON_PREFERENCE: only-managed
       run: |
@@ -54,4 +59,5 @@ runs:
           --base-sha "$BASE_SHA" \
           --head-sha "$HEAD_SHA" \
           --sources-root "$SOURCES_ROOT" \
-          --project-encodings "$PROJECT_ENCODINGS"
+          --project-encodings "$PROJECT_ENCODINGS" \
+          --source-decoding-errors "$SOURCE_DECODING_ERRORS"

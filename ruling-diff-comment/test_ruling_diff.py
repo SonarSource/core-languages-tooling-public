@@ -109,6 +109,39 @@ class LocalCLITests(unittest.TestCase):
                                 self.assertIn(f"0 issues removed, {added} issues added", result.stdout)
                                 self.assertIn("second = 2", result.stdout)
 
+    def test_cli_decoding_modes_render_without_rewriting_sources(self) -> None:
+        cases = (
+            ("windows-1252", b"cafe\xe9 \x90\n", "cafeé �"),
+            ("utf-8", b"broken \xff\n", "broken �"),
+        )
+        for encoding, original, expected_text in cases:
+            with self.subTest(encoding=encoding), tempfile.TemporaryDirectory() as directory:
+                repository = Path(directory)
+                self.git(repository, "init")
+                source = repository / "its/sources/sample/file.py"
+                source.parent.mkdir(parents=True)
+                source.write_bytes(original)
+                ruling = repository / "its/ruling/src/test/resources/expected/sample/python-S100.sarif"
+                self.write_ruling(ruling, [1])
+                self.git(repository, "add", ".")
+                self.git(repository, "commit", "-m", "Base")
+                self.write_ruling(ruling, [1, 2])
+                self.git(repository, "add", ".")
+                self.git(repository, "commit", "-m", "New ruling")
+                args = ["--project-encodings", json.dumps({"sample": encoding})]
+                for mode in (None, "strict", "replace"):
+                    extra = [] if mode is None else ["--source-decoding-errors", mode]
+                    result = self.run_cli(repository, *args, *extra)
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    if mode == "replace":
+                        self.assertIn(expected_text, result.stdout)
+                        self.assertIn("Replacing undecodable bytes", result.stderr)
+                    else:
+                        self.assertIn("source file unavailable", result.stdout)
+                        self.assertIn("Cannot decode source file", result.stderr)
+                    self.assertEqual(source.read_bytes(), original)
+                    self.assertEqual(self.git(repository, "status", "--porcelain"), "")
+
     def test_invalid_revision_exits_nonzero_without_comment(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             repository = Path(directory)
@@ -249,7 +282,7 @@ class RulingDiffCLITest(unittest.TestCase):
                     "--head-sha", "head",
                 ])
             self.assertEqual(output_file.read_text(encoding="utf-8"), "enhanced markdown")
-            generate.assert_called_once_with("base", "head", None, io.RULING_SOURCES_SUBMODULE, {})
+            generate.assert_called_once_with("base", "head", None, io.RULING_SOURCES_SUBMODULE, {}, "strict")
             post.assert_not_called()
 
     def test_output_file_accepts_tmp_when_tmpdir_differs(self) -> None:
@@ -320,10 +353,57 @@ class RulingDiffCLITest(unittest.TestCase):
             comment = cli.generate_comment("base", "head", "custom/expected", "its/sources")
         self.assertEqual(comment, f"enhanced markdown\n\n{cli.REVIEW_TIME_SURVEY}")
         changed.assert_called_once_with("base", "head", "custom/expected")
-        io_factory.assert_called_once_with("custom/expected", "its/sources", None)
+        io_factory.assert_called_once_with("custom/expected", "its/sources", None, "strict")
         build.assert_called_once_with(["ruling.sarif"], "base", "head", io_factory.return_value)
         render.assert_called_once_with(["diff"])
         enhance.assert_called_once_with("markdown", ["diff"])
+
+    def test_source_decoding_errors_cli_validation_and_forwarding(self) -> None:
+        base = ["--dry-run", "--base-sha", "base", "--head-sha", "head"]
+        self.assertEqual(cli.parse_args(base).source_decoding_errors, "strict")
+        for mode in ("strict", "replace"):
+            self.assertEqual(cli.parse_args([*base, "--source-decoding-errors", mode]).source_decoding_errors, mode)
+        for mode in ("", "ignore", "REPLACE"):
+            with self.subTest(mode=mode), redirect_stderr(StringIO()) as errors:
+                with self.assertRaises(SystemExit) as exc:
+                    cli.parse_args([*base, "--source-decoding-errors", mode])
+                self.assertEqual(exc.exception.code, 2)
+                self.assertIn("invalid choice", errors.getvalue())
+        with patch.object(cli, "generate_comment", return_value=None) as generate:
+            cli.main([*base, "--project-encodings", '{"legacy":"windows-1252"}',
+                      "--source-decoding-errors", "replace"])
+        generate.assert_called_once_with("base", "head", None, io.RULING_SOURCES_SUBMODULE,
+                                         {"legacy": "windows-1252"}, "replace")
+        with (patch.object(cli, "get_changed_ruling_files", return_value=["file.sarif"]),
+              patch.object(cli, "GitHubActionIO") as factory,
+              patch.object(cli, "build_rule_diffs", return_value=[])):
+            cli.generate_comment("base", "head", project_encodings={"legacy": "windows-1252"},
+                                 source_decoding_errors="replace")
+        factory.assert_called_once_with(None, io.RULING_SOURCES_SUBMODULE,
+                                        {"legacy": "windows-1252"}, "replace")
+
+    def test_action_passes_decoding_errors_to_cli(self) -> None:
+        action = (MODULE_DIR / "action.yml").read_text()
+        self.assertIn("source-decoding-errors:\n    description:", action)
+        self.assertIn("    default: 'strict'", action)
+        self.assertIn("SOURCE_DECODING_ERRORS: ${{ inputs.source-decoding-errors }}", action)
+        self.assertIn('--source-decoding-errors "$SOURCE_DECODING_ERRORS"', action)
+        step = action.split("    - name: Generate and post ruling diff comment\n", 1)[1]
+        script = "\n".join(line[8:] for line in step.split("      run: |\n", 1)[1].splitlines())
+        script = script.replace("${{ github.action_path }}", str(MODULE_DIR.resolve()))
+        with tempfile.TemporaryDirectory() as directory:
+            uv = Path(directory) / "uv"
+            uv.write_text('#!/bin/bash\nprintf "%s\\n" "$@"\n')
+            uv.chmod(0o755)
+            environment = {**os.environ, "PATH": f"{directory}:{os.environ['PATH']}",
+                           "PR_NUMBER": "123", "REPOSITORY": "org/repo", "BASE_SHA": "base",
+                           "HEAD_SHA": "head", "SOURCES_ROOT": "sources", "PROJECT_ENCODINGS": "{}",
+                           "SOURCE_DECODING_ERRORS": "replace", "DSPY_MODEL": ""}
+            result = subprocess.run(["bash", "-e", "-c", script], env=environment,
+                                    capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(["--source-decoding-errors", "replace"],
+                      [result.stdout.splitlines()[i:i + 2] for i in range(len(result.stdout.splitlines()))])
 
     def test_dry_run_without_deltas_prints_nothing(self) -> None:
         args = self.parse_args("--dry-run", "--base-sha", "base", "--head-sha", "head")
@@ -996,6 +1076,76 @@ class SourceLoadingTest(unittest.TestCase):
             self.assertEqual(load_source_lines_with_cache(cache, str(source), tmp_dir, "windows-1252"), ["café"])
             self.assertEqual(source.read_bytes(), b"caf\xe9")
 
+    def test_replacement_modes_and_cache_isolation(self) -> None:
+        from ruling_diff_core_lib.snippet_generation import create_issue_snippet
+        cases = (
+            ("windows-1252", b"caf\xe9 \x90 ok\n", "café � ok"),
+            ("utf-8", b"a \xf0\x28\x8c\x28 z\n", "a �(�( z"),
+        )
+        for encoding, original, expected in cases:
+            for first_mode in ("strict", "replace"):
+                with self.subTest(encoding=encoding, first_mode=first_mode), tempfile.TemporaryDirectory() as tmp_dir:
+                    source_dir = Path(tmp_dir) / "legacy"
+                    source_dir.mkdir()
+                    source = source_dir / "sample.py"
+                    source.write_bytes(original)
+                    cache = {}
+                    modes = (first_mode, "replace" if first_mode == "strict" else "strict")
+                    for mode in modes:
+                        reader = io.GitHubActionIO(sources_root=tmp_dir, project_encodings={"legacy": encoding},
+                                                   source_decoding_errors=mode)
+                        with self.assertLogs(level="WARNING") as logs:
+                            snippet = create_issue_snippet(project="legacy", file_path="sample.py",
+                                change_kind="added", source_cache=cache, io=reader, location=IssueLocation(1))
+                        self.assertIn(str(source), logs.output[0])
+                        self.assertIn(encoding, logs.output[0])
+                        if mode == "strict":
+                            self.assertIn("source file unavailable", snippet.body)
+                            self.assertIn("source snippet omitted", logs.output[0])
+                        else:
+                            self.assertIn(expected, snippet.body)
+                            self.assertIn("Replacing undecodable bytes", logs.output[0])
+                    self.assertEqual(source.read_bytes(), original)
+                    with self.assertNoLogs(level="WARNING"):
+                        self.assertEqual(
+                            load_source_lines_with_cache(cache, str(source), str(source_dir), encoding, "replace"),
+                            [expected],
+                        )
+
+    def test_replace_cache_isolates_encodings(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            source = Path(tmp_dir) / "mixed"
+            source.write_bytes(b"caf\xe9 \x90")
+            cache = {}
+            with self.assertLogs(level="WARNING"):
+                self.assertEqual(load_source_lines_with_cache(cache, str(source), tmp_dir, "utf-8", "replace"), ["caf� �"])
+                self.assertEqual(load_source_lines_with_cache(cache, str(source), tmp_dir, "windows-1252", "replace"), ["café �"])
+
+    def test_replace_mode_keeps_valid_text_and_does_not_warn(self) -> None:
+        for encoding, text in (("utf-8", "你好 � café €"), ("windows-1252", "café €")):
+            with self.subTest(encoding=encoding), tempfile.TemporaryDirectory() as tmp_dir:
+                source = Path(tmp_dir) / "valid"
+                original = text.encode(encoding)
+                source.write_bytes(original)
+                with self.assertNoLogs(level="WARNING"):
+                    self.assertEqual(load_source_lines_with_cache({}, str(source), tmp_dir, encoding, "replace"), [text])
+                self.assertEqual(source.read_bytes(), original)
+
+    def test_cache_isolates_source_root_and_rejects_invalid_mode(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            root = Path(tmp_dir)
+            allowed = root / "allowed"
+            allowed.mkdir()
+            source = root / "outside"
+            source.write_bytes(b"secret")
+            cache = {}
+            self.assertEqual(load_source_lines_with_cache(cache, str(source), tmp_dir, errors="replace"), ["secret"])
+            self.assertIsNone(load_source_lines_with_cache(cache, str(source), str(allowed), errors="replace"))
+            with self.assertRaises(ValueError):
+                load_source_lines_with_cache(cache, str(source), tmp_dir, errors="ignore")
+            with self.assertRaises(ValueError):
+                io.GitHubActionIO(source_decoding_errors="ignore")
+
     def test_default_encoding_is_utf8(self) -> None:
         with tempfile.TemporaryDirectory() as tmp_dir:
             source = pathlib.Path(tmp_dir) / "sample.py"
@@ -1030,7 +1180,9 @@ class SourceLoadingTest(unittest.TestCase):
             link = root / "source.py"
             link.symlink_to(outside)
 
-            self.assertIsNone(load_source_lines_with_cache({}, str(link), str(root)))
+            for mode in ("strict", "replace"):
+                self.assertIsNone(load_source_lines_with_cache({}, str(link), str(root), errors=mode))
+                self.assertIsNone(load_source_lines_with_cache({}, str(root / "missing"), str(root), errors=mode))
 
 
 class GitHubCommentLookupTest(unittest.TestCase):

@@ -415,6 +415,7 @@ class CommentIntegrationTests(unittest.TestCase):
                     dry_run=dry_run, base_sha="base", head_sha="head",
                     pr_number="123", repository="org/repo", ruling_root=None,
                     sources_root="its/sources", output_file=None, project_encodings={},
+                    source_decoding_errors="strict",
                 )
                 predictor = Mock(return_value=SimpleNamespace(review=review_data()))
                 with (

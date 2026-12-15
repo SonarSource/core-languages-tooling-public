@@ -77,6 +77,8 @@ jobs:
 | Input | Description | Required |
 |-------|-------------|----------|
 | `ruling-failed` | Whether the ruling test failed (`true` or `false`) | Yes |
+| `project-encodings` | JSON mapping project keys to source encoding names (default `{}`; UTF-8) | No |
+| `source-decoding-errors` | How to handle undecodable source bytes: `strict` (default) or `replace` | No |
 
 The PR number, head branch, and tested head SHA come from the event. Fork PRs,
 push events, and other events without PR context are rejected. Only invoke this
@@ -188,12 +190,18 @@ names. For example:
 ```yaml
 with:
   project-encodings: '{"legacy-project": "windows-1252", "modern-project": "utf-8"}'
+  source-decoding-errors: replace  # Optional; default is strict
 ```
 
 Unspecified projects use UTF-8. For root-level reports, use the key `project`.
 The update action forwards this input to the diff comment action. Local previews
 accept the same JSON with `--project-encodings`.
-Invalid configuration fails with an argument diagnostic. If a source file cannot
-be decoded, the action logs its path and encoding and shows an unavailable-source
-placeholder. Other snippets remain available. Source files are never rewritten
-or transcoded.
+Invalid configuration fails with an argument diagnostic. By default,
+`source-decoding-errors: strict` logs the path and encoding of an undecodable
+source file and shows an unavailable-source placeholder; other snippets remain
+available. Opt in to `source-decoding-errors: replace` to render undecodable byte
+sequences as U+FFFD (`�`) instead. A warning is logged when replacement occurs;
+valid text is unaffected. Replacement can shift or obscure issue highlights when
+reported coordinates no longer match the displayed source. Local previews use
+`--source-decoding-errors replace`. The update action forwards this option.
+Source files are never rewritten or transcoded.

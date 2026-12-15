@@ -205,7 +205,8 @@ def create_issue_snippet(
         else PROJECT_SOURCE_OVERRIDES.get(project, f"{io.sources_root}/{project}")
     )
     encoding = getattr(io, "project_encodings", {}).get(project, "utf-8")
-    lines = load_source_lines_with_cache(source_cache, source_path, source_root, encoding)
+    errors = getattr(io, "source_decoding_errors", "strict")
+    lines = load_source_lines_with_cache(source_cache, source_path, source_root, encoding, errors)
     body = (
         f"(source file unavailable in checkout: {file_path}; check source path and encoding)"
         if lines is None
@@ -220,9 +221,12 @@ def create_issue_snippet(
 
 
 def load_source_lines_with_cache(
-    cache: SourceCache, path: str, source_root: str, encoding: str = "utf-8"
+    cache: SourceCache, path: str, source_root: str, encoding: str = "utf-8",
+    errors: str = "strict",
 ) -> OptionalSourceLines:
-    key = (path, encoding)
+    if errors not in ("strict", "replace"):
+        raise ValueError("source decoding errors must be strict or replace")
+    key = (path, source_root, encoding, errors)
     if key not in cache:
         resolved = Path(path).resolve()
         root = Path(source_root).resolve()
@@ -234,11 +238,21 @@ def load_source_lines_with_cache(
         except FileNotFoundError:
             cache[key] = None
         except UnicodeDecodeError:
-            logging.warning(
-                "Cannot decode source file %s with encoding %s; source snippet omitted. "
-                "Check project-encodings for this ruling project.", path, encoding,
-            )
-            cache[key] = None
+            if errors == "strict":
+                logging.warning(
+                    "Cannot decode source file %s with encoding %s; source snippet omitted. "
+                    "Check project-encodings for this ruling project.", path, encoding,
+                )
+                cache[key] = None
+            else:
+                logging.warning(
+                    "Replacing undecodable bytes in source file %s with encoding %s.",
+                    path, encoding,
+                )
+                try:
+                    cache[key] = resolved.read_text(encoding=encoding, errors="replace").splitlines()
+                except FileNotFoundError:
+                    cache[key] = None
         else:
             cache[key] = content.splitlines()
     return cache[key]
