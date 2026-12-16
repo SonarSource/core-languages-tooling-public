@@ -9,7 +9,7 @@ from pvf_comment_payload import PvfCommentPayload
 PVF_COMMAND_PREFIX = '/pvf'
 SEPARATORS = ' ', ',', '\t'
 ALL = "ALL", "all", '*'
-FPS = "FPS", "fps"
+NO_FPS = "NOFPS", "nofps", "NO-FPS", "no-fps"
 FULL = "FULL", "full"
 PARAMS_FLAG = "--params"
 PARAMS_FLAG_PATTERN = re.compile(rf"(?:^|[ \t]){re.escape(PARAMS_FLAG)}(?=[ \t]|$)")
@@ -106,9 +106,9 @@ def _parse_payload(
     rule_prefixes = [rp.upper() for rp in rule_prefixes]
 
     all_flag = has_flag(ALL)
-    fps = has_flag(FPS)
+    fps = not has_flag(NO_FPS)
     is_light_mode = not has_flag(FULL)
-    used = {*ALL, *FPS, *FULL}
+    used = {*ALL, *NO_FPS, *FULL}
     rules = [tu for t in payload if is_rule(tu := t.upper()) and t not in used]
     used_rules = set(rules)
     languages = [t for t in payload if t not in used and t.upper() not in used_rules]
@@ -141,7 +141,7 @@ def _write_github_outputs(payload: PvfCommentPayload | None, output_path: str | 
         if payload is None:
             handle.write("found=false\n")
             handle.write("rules-request=\n")
-            handle.write("fps=false\n")
+            handle.write("fps=true\n")
             handle.write("languages=[]\n")
             handle.write("mode=light\n")
             handle.write("params={}\n")

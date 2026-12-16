@@ -14,7 +14,7 @@ from pvf_comment_parser import _extract_pvf_payload, _parse_params, _parse_paylo
 
 class PvfCommentParserTest(unittest.TestCase):
     def test_parse_payload_rules_fps_and_languages(self):
-        payload = _parse_payload(["fps", "vbnet", "csharp", "S123", "S456"], ['S'])
+        payload = _parse_payload(["vbnet", "csharp", "S123", "S456"], ['S'])
         self.assertEqual(payload.rules, ["S123", "S456"])
         self.assertEqual(payload.languages, ["vbnet", "csharp"])
         self.assertTrue(payload.fps)
@@ -27,14 +27,15 @@ class PvfCommentParserTest(unittest.TestCase):
                 payload = _parse_payload([flag], ['S'])
                 self.assertEqual(payload.rules, [])
                 self.assertEqual(payload.languages, [])
+                self.assertTrue(payload.fps)
                 self.assertTrue(payload.all_flag)
                 self.assertFalse(payload.light_mode)
 
     def test_parse_payload_full_mode_preserves_filters_and_flags(self):
-        payload = _parse_payload(["full", "S123", "java", "fps", "Full"], ['S'])
+        payload = _parse_payload(["full", "S123", "java", "NOFPS", "Full"], ['S'])
         self.assertEqual(payload.rules, ["S123"])
         self.assertEqual(payload.languages, ["java", "Full"])
-        self.assertTrue(payload.fps)
+        self.assertFalse(payload.fps)
         self.assertFalse(payload.all_flag)
         self.assertFalse(payload.light_mode)
 
@@ -48,10 +49,10 @@ class PvfCommentParserTest(unittest.TestCase):
                     'MC-AMD1_', 'MC-AMD2_', 'MC-AMD3_']
         for prefix in prefixes:
             with self.subTest(prefix=prefix):
-                payload = _parse_payload([prefix.lower() + "17.3.1", "FPS", "c++"], [prefix.lower()])
+                payload = _parse_payload([prefix.lower() + "17.3.1", "NOFPS", "c++"], [prefix.lower()])
                 self.assertEqual(payload.rules, [prefix + "17.3.1"])
                 self.assertEqual(payload.languages, ["c++"])
-                self.assertTrue(payload.fps)
+                self.assertFalse(payload.fps)
                 self.assertFalse(payload.all_flag)
 
     def test_parse_payload_rejects_malformed_rule_suffixes(self):
@@ -67,11 +68,11 @@ class PvfCommentParserTest(unittest.TestCase):
         for flag in ("ALL", "all", "*"):
             with self.subTest(flag=flag):
                 payload = _parse_payload(
-                    [flag, "fps", "mc-2012_17.3", "c++", "All", "Fps", "MC-AMD1_17.3"],
+                    [flag, "mc-2012_17.3", "c++", "All", "NoFps", "MC-AMD1_17.3"],
                     ['MC-2012_'],
                 )
                 self.assertEqual(payload.rules, [])
-                self.assertEqual(payload.languages, ["c++", "All", "Fps", "MC-AMD1_17.3"])
+                self.assertEqual(payload.languages, ["c++", "All", "NoFps", "MC-AMD1_17.3"])
                 self.assertTrue(payload.fps)
                 self.assertTrue(payload.all_flag)
 
@@ -130,7 +131,7 @@ class PvfCommentParserTest(unittest.TestCase):
                         main()
                 self.assertEqual(
                     output_path.read_text(encoding="utf-8"),
-                    f"found=true\nrules-request={expected_rules}\nfps=false\n"
+                    f"found=true\nrules-request={expected_rules}\nfps=true\n"
                     f"languages=[]\nmode={expected_mode}\nparams={{}}\n",
                 )
 
@@ -153,7 +154,7 @@ class PvfCommentParserTest(unittest.TestCase):
                     main()
             self.assertEqual(
                 output_path.read_text(encoding="utf-8"),
-                "found=false\nrules-request=\nfps=false\nlanguages=[]\nmode=light\nparams={}\n",
+                "found=false\nrules-request=\nfps=true\nlanguages=[]\nmode=light\nparams={}\n",
             )
 
     def test_main_rule_prefixes_multiple_values(self):
@@ -172,9 +173,9 @@ class PvfCommentParserTest(unittest.TestCase):
 
     def test_main_dotted_rules_outputs(self):
         for comment, expected_rules, expected_fps, expected_languages in (
-            ("/pvf MC-2012_17.3 MC-AMD1_17.3", "MC-2012_17.3,MC-AMD1_17.3", "false", "[]"),
-            ("/pvf mc-2012_17.3 Mc-AmD1_17.3 s123 m23_042 fps c++",
-             "MC-2012_17.3,MC-AMD1_17.3,S123,M23_042", "true", '["c++"]'),
+            ("/pvf MC-2012_17.3 MC-AMD1_17.3", "MC-2012_17.3,MC-AMD1_17.3", "true", "[]"),
+            ("/pvf mc-2012_17.3 Mc-AmD1_17.3 s123 m23_042 nofps c++",
+             "MC-2012_17.3,MC-AMD1_17.3,S123,M23_042", "false", '["c++"]'),
         ):
             with self.subTest(comment=comment), tempfile.TemporaryDirectory() as tmp_dir:
                 output_path = pathlib.Path(tmp_dir) / "output"
@@ -258,7 +259,7 @@ class PvfCommentParserTest(unittest.TestCase):
                         main()
                 self.assertEqual(
                     output_path.read_text(encoding="utf-8"),
-                    f"found=true\nrules-request={expected_rules}\nfps=false\n"
+                    f"found=true\nrules-request={expected_rules}\nfps=true\n"
                     f"languages=[]\nmode={expected_mode}\nparams={expected_params}\n",
                 )
 
@@ -271,7 +272,7 @@ class PvfCommentParserTest(unittest.TestCase):
                     main()
             self.assertEqual(
                 output_path.read_text(encoding="utf-8"),
-                'found=true\nrules-request=\nfps=false\nlanguages=["java"]\nmode=light\nparams={"a":"1"}\n',
+                'found=true\nrules-request=\nfps=true\nlanguages=["java"]\nmode=light\nparams={"a":"1"}\n',
             )
 
 
