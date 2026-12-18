@@ -143,10 +143,20 @@ def find_configurations(repository: Path) -> list[Path]:
     return configurations
 
 
-def load_rule_metadata(repository: Path, configurations: list[Path], rule_key: str) -> dict:
+_REPOSITORY_LANGUAGES = {
+    "csharpsquid": "CSH", "csharp": "CSH", "vbnet": "VBNET",
+}
+
+
+def load_rule_metadata(
+    repository: Path, configurations: list[Path], rule_key: str, rule_repository: str = "",
+) -> dict:
     matches = []
     searched = []
+    language = _REPOSITORY_LANGUAGES.get(rule_repository)
     for config_path in configurations:
+        if not _configuration_matches_language(config_path, language):
+            continue
         metadata_root = _metadata_root(repository, config_path)
         searched.append(str(metadata_root))
         match = _metadata_match(repository, config_path, metadata_root, rule_key)
@@ -158,6 +168,16 @@ def load_rule_metadata(repository: Path, configurations: list[Path], rule_key: s
         paths = ", ".join(match["sonarpedia_path"] for match in matches)
         raise ValueError(f"Ambiguous metadata for {rule_key}: {paths}")
     return matches[0]
+
+
+def _configuration_matches_language(config_path: Path, language: str | None) -> bool:
+    config = json.loads(config_path.read_text(encoding="utf-8"))
+    languages = config.get("languages") if isinstance(config, dict) else None
+    if languages is None:
+        return True
+    if not isinstance(languages, list) or not all(isinstance(item, str) for item in languages):
+        raise ValueError(f"Invalid languages in {config_path}")
+    return language is None or language in {item.upper() for item in languages}
 
 
 def _metadata_root(repository: Path, config_path: Path) -> Path:
@@ -202,7 +222,7 @@ def prepare_inputs(comment: str, repository: Path) -> list[dict]:
 
 def _prepare_change(change: RuleChange, repository: Path, configurations: list[Path]) -> dict:
     _validate_example_paths(change, repository)
-    return {**asdict(change), "metadata": load_rule_metadata(repository, configurations, change.rule_key)}
+    return {**asdict(change), "metadata": load_rule_metadata(repository, configurations, change.rule_key, change.repository)}
 
 
 def _validate_example_paths(change: RuleChange, repository: Path) -> None:

@@ -355,14 +355,14 @@ class RulingDiffCLITest(unittest.TestCase):
             git("init")
             expected = repository / "its/ruling/src/test/resources/expected/sample/python-S100.sarif"
             expected.parent.mkdir(parents=True)
-            expected.write_text('{"version":"2.1.0","runs":[{"results":[{"locations":[{"physicalLocation":{"artifactLocation":{"uri":"sample:file.py"},"region":{"startLine":1}}}]}]}]}', encoding="utf-8")
+            expected.write_text('{"version":"2.1.0","runs":[{"results":[{"ruleId":"python:S100","locations":[{"physicalLocation":{"artifactLocation":{"uri":"sample:file.py"},"region":{"startLine":1}}}]}]}]}', encoding="utf-8")
             source = repository / "its/sources/sample/file.py"
             source.parent.mkdir(parents=True)
             source.write_text("first = 1\nsecond = 2\n", encoding="utf-8")
             git("add", ".")
             git("commit", "-m", "Base ruling")
             base = git("rev-parse", "HEAD")
-            expected.write_text('{"version":"2.1.0","runs":[{"results":[{"locations":[{"physicalLocation":{"artifactLocation":{"uri":"sample:file.py"},"region":{"startLine":1}}}]},{"locations":[{"physicalLocation":{"artifactLocation":{"uri":"sample:file.py"},"region":{"startLine":2}}}]}]}]}', encoding="utf-8")
+            expected.write_text('{"version":"2.1.0","runs":[{"results":[{"ruleId":"python:S100","locations":[{"physicalLocation":{"artifactLocation":{"uri":"sample:file.py"},"region":{"startLine":1}}}]},{"ruleId":"python:S100","locations":[{"physicalLocation":{"artifactLocation":{"uri":"sample:file.py"},"region":{"startLine":2}}}]}]}]}', encoding="utf-8")
             git("add", ".")
             git("commit", "-m", "Updated ruling")
 
@@ -396,6 +396,7 @@ class FakeRulingDiffIO:
         sources_root: str = "sources",
     ) -> None:
         self.sarif_by_ref_path = reports_by_ref_path
+        self.rule_ids: dict[str, str] = {}
         self.ruling_root = ruling_root
         self.sources_root = sources_root
         self.load_sarif_calls: list[tuple[str, str]] = []
@@ -403,7 +404,11 @@ class FakeRulingDiffIO:
 
     def load_sarif_at_ref(self, path: str, ref: str) -> SarifReport | None:
         self.load_sarif_calls.append((path, ref))
-        return self.sarif_by_ref_path.get((path, ref))
+        report = self.sarif_by_ref_path.get((path, ref))
+        if report is None:
+            return None
+        rule_id = self.rule_ids.get(path, "python:S100")
+        return SarifReport(report, rule_ids={rule_id} if report else set())
 
     def resolve_source_path(self, project: str, file_path: str) -> str:
         self.resolve_calls.append((project, file_path))
@@ -466,54 +471,19 @@ class ChangedRulingFilesTest(unittest.TestCase):
 
 
 class ParsePathTest(unittest.TestCase):
-    def test_parse_standard_ruling_path(self) -> None:
-        path = "its/ruling/src/test/resources/expected/airflow/python-S1066.sarif"
-        self.assertEqual(core.parse_ruling_path(path), ("airflow", "python", "S1066"))
+    def test_parses_project_and_report_without_inferring_identity(self) -> None:
+        for root in ("its/ruling/src/test/resources/expected", "private/its/ruling/src/test/resources/expected",
+                     "private/its-enterprise/ruling/src/test/resources/expected"):
+            for filename in ("python-S1066.sarif", "S1125-Akka-netstandard2.0.sarif", "anything.sarif"):
+                with self.subTest(root=root, filename=filename):
+                    self.assertEqual(core.parse_ruling_path(f"{root}/airflow/{filename}"), ("airflow", filename))
 
-    def test_rejects_generated_actual_path(self) -> None:
-        with self.assertRaises(ValueError):
-            core.parse_ruling_path("its/ruling/target/actual/airflow/python-S1066.sarif")
-
-    def test_parse_ruling_path(self) -> None:
-        path = "private/its/ruling/src/test/resources/expected/airflow/python-S1066.sarif"
-        self.assertEqual(core.parse_ruling_path(path), ("airflow", "python", "S1066"))
-
-    def test_parse_python_enterprise_layout(self) -> None:
-        for repository in ("python", "pythonenterprise"):
-            with self.subTest(repository=repository):
-                path = (
-                    "private/its-enterprise/ruling/src/test/resources/expected/"
-                    f"specific-rules/{repository}-S7471.sarif"
-                )
-                self.assertEqual(core.parse_ruling_path(path), ("specific-rules", repository, "S7471"))
-
-    def test_parse_ruling_path_with_pythonenterprise(self) -> None:
-        path = "private/its/ruling/src/test/resources/expected/specific-rules/pythonenterprise-S7471.sarif"
-        self.assertEqual(
-            core.parse_ruling_path(path),
-            ("specific-rules", "pythonenterprise", "S7471"),
-        )
-
-    def test_parse_ruling_path_with_legacy_key(self) -> None:
-        path = "private/its/ruling/src/test/resources/expected/scikit-learn/python-LineLength.sarif"
-        self.assertEqual(
-            core.parse_ruling_path(path),
-            ("scikit-learn", "python", "LineLength"),
-        )
-
-    def test_parse_rule_filename_rejects_empty_rule_key(self) -> None:
-        with self.assertRaises(ValueError):
-            core.parse_rule_filename("python-.sarif")
-
-    def test_parse_rule_filename_rejects_empty_repository(self) -> None:
-        with self.assertRaises(ValueError):
-            core.parse_rule_filename("-S1066.sarif")
-
-    def test_rejects_non_sarif_filenames(self) -> None:
-        for filename in ("java-S100.json", "java-S100.sarif.json", "java-S100.xml"):
-            with self.subTest(filename=filename):
-                with self.assertRaisesRegex(ValueError, "Expected a .sarif report filename"):
-                    core.parse_rule_filename(filename)
+    def test_rejects_generated_actual_path_and_invalid_report(self) -> None:
+        for path in ("its/ruling/target/actual/airflow/python-S1066.sarif",
+                     "its/ruling/src/test/resources/expected/airflow/java-S100.json",
+                     "its/ruling/src/test/resources/expected/nested/airflow/java-S100.sarif"):
+            with self.subTest(path=path), self.assertRaises(ValueError):
+                core.parse_ruling_path(path)
 
     def test_strip_project_key_python_format(self) -> None:
         # Python format: project:path
@@ -895,6 +865,7 @@ class BuildRuleDiffsWithIOTest(unittest.TestCase):
         )
         mocked_read.return_value = "\n".join([f"line {index}" for index in range(1, 12)])
 
+        io_impl.rule_ids[changed_file] = "python:S107"
         diffs = core.build_rule_diffs([changed_file], "base-sha", "head-sha", io_impl)
 
         self.assertEqual(len(diffs), 1)
@@ -928,6 +899,7 @@ class BuildRuleDiffsWithIOTest(unittest.TestCase):
         )
         mocked_read.return_value = "checkout first\ncheckout second\ncheckout third\n"
 
+        io_impl.rule_ids.update({changed_file: "python:S107", other_changed_file: "python:S108"})
         diffs = core.build_rule_diffs(
             [changed_file, other_changed_file], "base-sha", "head-sha", io_impl
         )
@@ -953,6 +925,7 @@ class BuildRuleDiffsWithIOTest(unittest.TestCase):
             },
         )
 
+        io_impl.rule_ids[changed_file] = "python:S107"
         diffs = core.build_rule_diffs([changed_file], "base-sha", "head-sha", io_impl)
 
         self.assertEqual(len(diffs[0].snippets), 1)

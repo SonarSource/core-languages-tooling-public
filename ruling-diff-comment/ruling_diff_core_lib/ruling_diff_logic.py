@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import re
 from pathlib import PurePosixPath
 
 from ruling_diff_core_lib.models_and_constants import (
@@ -17,40 +18,54 @@ from ruling_diff_core_lib.models_and_constants import (
 from ruling_diff_core_lib.snippet_generation import build_snippets_for_rule
 
 
-def parse_ruling_path(path: str, ruling_root: str | None = None) -> tuple[str, str, str]:
+def parse_ruling_path(path: str, ruling_root: str | None = None) -> tuple[str, str]:
     ruling_roots = (ruling_root,) if ruling_root is not None else EXPECTED_RULING_ROOTS
     matching_root = next(
         (root for root in ruling_roots if path.startswith(f"{root}/")), None
     )
     if matching_root is None:
         raise ValueError(f"Unexpected ruling path outside expected root: {path}")
-    relative_path = path[len(matching_root) + 1 :]
-    project, filename = parse_ruling_relative_path(relative_path)
-    repository, rule_key = parse_rule_filename(filename)
-    return project, repository, rule_key
+    return parse_ruling_relative_path(path[len(matching_root) + 1 :])
 
 
 def parse_ruling_relative_path(relative_path: str) -> tuple[str, str]:
     parts = PurePosixPath(relative_path).parts
-    if len(parts) != 2:
-        raise ValueError(
-            f"Expected '<project>/<repo>-<rule>.sarif' path, got: {relative_path}"
-        )
+    if len(parts) != 2 or not parts[1].endswith(".sarif"):
+        raise ValueError(f"Expected '<project>/<report>.sarif' path, got: {relative_path}")
     return parts[0], parts[1]
 
 
-def parse_rule_filename(filename: str) -> tuple[str, str]:
-    if not filename.endswith(".sarif"):
-        raise ValueError(f"Expected a .sarif report filename, got: {filename}")
-    basename = filename.removesuffix(".sarif")
-    if "-" not in basename:
-        raise ValueError(f"Expected '<repo>-<ruleKey>.sarif', got: {filename}")
-    repository, rule_key = basename.rsplit("-", 1)
-    if not repository:
-        raise ValueError(f"Missing repo in filename: {filename}")
-    if not rule_key:
-        raise ValueError(f"Missing rule key in filename: {filename}")
-    return repository, rule_key
+_SOURCE_REPOSITORIES = {
+    ".cs": "csharpsquid", ".vb": "vbnet", ".java": "java", ".py": "python",
+}
+
+
+def report_identity(path: str, reports: list[SarifReport]) -> tuple[str, str]:
+    identities = {rule_id for report in reports for rule_id in report.rule_ids}
+    keys = {identity.split(":", 1)[-1] for identity in identities}
+    repositories = {identity.split(":", 1)[0] for identity in identities if ":" in identity}
+    if len(keys) != 1 or "" in keys or len(repositories) > 1 or "" in repositories:
+        raise ValueError(f"Inconsistent or missing SARIF ruleId in {path}")
+    if not re.fullmatch(r"[A-Za-z0-9_.-]+", next(iter(keys))):
+        raise ValueError(f"Invalid SARIF ruleId in {path}")
+    if repositories:
+        return repositories.pop(), keys.pop()
+    source_repositories = {
+        _SOURCE_REPOSITORIES[suffix]
+        for report in reports for source in report
+        if (suffix := PurePosixPath(source).suffix.lower()) in _SOURCE_REPOSITORIES
+    }
+    repository = source_repositories.pop() if len(source_repositories) == 1 else "unknown"
+    return repository, keys.pop()
+
+
+def report_project_label(project: str, filename: str, repository: str, rule_key: str) -> str:
+    # .NET report names retain the analyzed project and target framework as a label.
+    prefix = f"{rule_key}-"
+    if repository in {"csharpsquid", "vbnet"}:
+        label = filename.removesuffix(".sarif").removeprefix(prefix)
+        return f"{project} ({label})"
+    return project
 
 
 def strip_project_key(key: str) -> str:
@@ -146,7 +161,7 @@ def build_rule_diff_for_file(
     io: RulingDiffIO,
 ) -> RuleDiff | None:
     try:
-        project, repository, rule_key = parse_ruling_path(path, io.ruling_root)
+        project, filename = parse_ruling_path(path, io.ruling_root)
     except ValueError as exc:
         logging.warning("Skipping unrecognized ruling path %s: %s", path, exc)
         return None
@@ -155,6 +170,12 @@ def build_rule_diff_for_file(
     file_diffs: list[IssueDiff] = diff_sarif_reports(old_report, new_report)
     if not file_diffs:
         return None
+    reports = [report for report in (old_report, new_report) if report is not None]
+    try:
+        repository, rule_key = report_identity(path, reports)
+    except ValueError as exc:
+        logging.warning("Skipping ruling report %s: %s", path, exc)
+        return None
     snippets: list[Snippet] = build_snippets_for_rule(
         project,
         file_diffs,
@@ -162,7 +183,7 @@ def build_rule_diff_for_file(
         io,
     )
     return RuleDiff(
-        project=project,
+        project=report_project_label(project, filename, repository, rule_key),
         repo=repository,
         rule_key=rule_key,
         file_diffs=file_diffs,

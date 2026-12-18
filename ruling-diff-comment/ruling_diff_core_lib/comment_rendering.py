@@ -87,7 +87,7 @@ def format_rule_summary(rule_diff: RuleDiff) -> str:
     removed = sum(len(diff.removed_locations) for diff in rule_diff.file_diffs)
     added = sum(len(diff.added_locations) for diff in rule_diff.file_diffs)
     summary_parts = [
-        f"<b>{rule_diff.rule_key}</b> (<code>{rule_diff.repo}</code>) on <b>{rule_diff.project}</b>",
+        f"<b>{escape(rule_diff.rule_key)}</b> (<code>{escape(rule_diff.repo)}</code>) on <b>{escape(rule_diff.project)}</b>",
         f"{removed} issues removed, {added} issues added",
     ]
     if rule_diff.is_new_file:
@@ -101,6 +101,7 @@ _FENCE_BY_EXT = {
     ".py": "python",
     ".java": "java",
     ".cs": "csharp",
+    ".vb": "vbnet",
     ".js": "javascript",
     ".ts": "typescript",
     ".cpp": "cpp",

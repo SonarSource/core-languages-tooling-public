@@ -28,7 +28,14 @@ class IssueLocation:
         )
 
 
-SarifReport = dict[str, list[IssueLocation]]
+class SarifReport(dict[str, list[IssueLocation]]):
+    """Finding locations with the rule IDs from the SARIF results."""
+
+    def __init__(self, *args, rule_ids: set[str] | None = None, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.rule_ids = set(rule_ids or ())
+
+
 OptionalSarifReport = SarifReport | None
 SourceLines = list[str]
 OptionalSourceLines = SourceLines | None

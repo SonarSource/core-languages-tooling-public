@@ -12,6 +12,16 @@ and JSON metadata. Missing, invalid, or ambiguous metadata is an error rather
 than a reason to guess a specification. Metadata paths must stay within the
 analyzer repository.
 
+The diff producer supplies rule identity from SARIF `ruleId` values. For .NET,
+qualified repositories (`csharpsquid` or `vbnet`) select the existing Sonarpedia
+`languages` value (`CSH` or `VBNET`). For bare rule IDs, the producer uses source
+locations from the full SARIF report to identify C# or VB. This also works when
+snippets are omitted. Report filenames and configuration directory names do
+not select the language. No new action input or configuration is required.
+Configurations without language declarations remain candidates; unresolved
+multiple matches still fail. The shared action retains the plain diff if
+metadata selection or enhancement fails.
+
 ## Model Connection
 
 Requires Python 3.10+, `uv`, and an OpenAI model enabled for your Portkey key.

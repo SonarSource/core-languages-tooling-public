@@ -13,7 +13,6 @@ from ruling_diff_core_lib.ruling_diff_logic import (
     diff_sarif_reports,
     parse_ruling_path,
     parse_ruling_relative_path,
-    parse_rule_filename,
     strip_project_key,
 )
 from ruling_diff_core_lib.snippet_generation import (
@@ -35,7 +34,6 @@ __all__ = [
     "format_comment",
     "parse_ruling_path",
     "parse_ruling_relative_path",
-    "parse_rule_filename",
     "render_file_level_snippet",
     "render_line_snippet",
     "render_snippet",

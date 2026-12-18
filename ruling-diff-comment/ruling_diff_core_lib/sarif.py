@@ -7,7 +7,7 @@ from ruling_diff_core_lib.models_and_constants import IssueLocation, SarifReport
 
 
 def parse_sarif_report(content: str, path: str, ref: str) -> SarifReport:
-    """Extract primary locations and messages; rule identity comes from the filename."""
+    """Extract primary locations, messages and result rule IDs."""
     context = f"SARIF ruling file {path} at {ref}"
     try:
         data = json.loads(content)
@@ -15,15 +15,14 @@ def parse_sarif_report(content: str, path: str, ref: str) -> SarifReport:
         raise ValueError(f"Malformed JSON in {path} at {ref}: {exc}") from exc
     report = require_object(data, context)
     runs = require_list(report.get("runs"), f"{context}: runs")
-    normalized: SarifReport = {}
+    normalized = SarifReport()
     for run in runs:
         results = require_list(require_object(run, context).get("results", []), f"{context}: results")
         for result in results:
             result = require_object(result, context)
-            message_data = require_object(result.get("message", {}), f"{context}: message")
-            message = message_data.get("text", "")
-            if not isinstance(message, str):
-                raise ValueError(f"{context}: message text must be a string")
+            if "ruleId" in result:
+                normalized.rule_ids.add(require_rule_id(result, context))
+            message = parse_sarif_message(result, context)
             locations = require_list(
                 result.get("locations"), f"{context}: locations"
             )
@@ -33,6 +32,21 @@ def parse_sarif_report(content: str, path: str, ref: str) -> SarifReport:
                 filename, region = parse_sarif_location(location, context, message)
                 normalized.setdefault(filename, []).append(region)
     return normalized
+
+
+def parse_sarif_message(result: dict, context: str) -> str:
+    message_data = require_object(result.get("message", {}), f"{context}: message")
+    message = message_data.get("text", "")
+    if not isinstance(message, str):
+        raise ValueError(f"{context}: message text must be a string")
+    return message
+
+
+def require_rule_id(result: dict, context: str) -> str:
+    rule_id = result.get("ruleId")
+    if not isinstance(rule_id, str) or not rule_id.strip() or rule_id != rule_id.strip():
+        raise ValueError(f"{context}: ruleId must be a non-empty string without surrounding whitespace")
+    return rule_id
 
 
 def require_object(value: object, context: str) -> dict:
