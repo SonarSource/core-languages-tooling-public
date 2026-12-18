@@ -22,10 +22,7 @@ def parse_sarif_report(content: str, path: str, ref: str) -> SarifReport:
             result = require_object(result, context)
             if "ruleId" in result:
                 normalized.rule_ids.add(require_rule_id(result, context))
-            message_data = require_object(result.get("message", {}), f"{context}: message")
-            message = message_data.get("text", "")
-            if not isinstance(message, str):
-                raise ValueError(f"{context}: message text must be a string")
+            message = parse_sarif_message(result, context)
             locations = require_list(
                 result.get("locations"), f"{context}: locations"
             )
@@ -35,6 +32,14 @@ def parse_sarif_report(content: str, path: str, ref: str) -> SarifReport:
                 filename, region = parse_sarif_location(location, context, message)
                 normalized.setdefault(filename, []).append(region)
     return normalized
+
+
+def parse_sarif_message(result: dict, context: str) -> str:
+    message_data = require_object(result.get("message", {}), f"{context}: message")
+    message = message_data.get("text", "")
+    if not isinstance(message, str):
+        raise ValueError(f"{context}: message text must be a string")
+    return message
 
 
 def require_rule_id(result: dict, context: str) -> str:
