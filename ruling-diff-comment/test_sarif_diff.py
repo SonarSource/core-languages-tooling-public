@@ -15,7 +15,7 @@ def result(filename="alpha:src/A.java", region=None, **metadata):
     physical = {"artifactLocation": {"uri": filename}}
     if region is not None:
         physical["region"] = region
-    return {"locations": [{"physicalLocation": physical}], **metadata}
+    return {"ruleId": "java:S100", "locations": [{"physicalLocation": physical}], **metadata}
 
 
 def report(*results):
@@ -66,7 +66,7 @@ class SarifDiffTest(unittest.TestCase):
         self.assertEqual(diffs[0].added_locations, [IssueLocation(10, 2, 12, 5)])
         self.assertEqual(diffs[1].removed_locations, [IssueLocation(10, 2, 12, 5)])
 
-    def test_rule_id_and_other_metadata_are_ignored(self):
+    def test_rule_id_and_other_metadata_do_not_change_location_comparison(self):
         before = result(region=self.region, ruleId="java:S100", message={"text": "same"}, level="warning")
         after = result(region=self.region, ruleId="different", message={"text": "same"}, level="error")
         after["relatedLocations"] = [{"message": {"text": "secondary"}}]
