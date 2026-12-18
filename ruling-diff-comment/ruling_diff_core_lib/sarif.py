@@ -20,7 +20,8 @@ def parse_sarif_report(content: str, path: str, ref: str) -> SarifReport:
         results = require_list(require_object(run, context).get("results", []), f"{context}: results")
         for result in results:
             result = require_object(result, context)
-            normalized.rule_ids.add(require_rule_id(result, context))
+            if "ruleId" in result:
+                normalized.rule_ids.add(require_rule_id(result, context))
             message_data = require_object(result.get("message", {}), f"{context}: message")
             message = message_data.get("text", "")
             if not isinstance(message, str):

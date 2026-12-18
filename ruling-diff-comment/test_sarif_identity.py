@@ -91,19 +91,59 @@ class SarifIdentityTests(unittest.TestCase):
             content = sarif(value)
             with self.subTest(value=value), self.assertRaisesRegex(ValueError, "ruleId"):
                 build_diffs(after=content)
+
         document = json.loads(sarif())
         del document["runs"][0]["results"][0]["ruleId"]
         content = json.dumps(document)
-        with self.assertRaisesRegex(ValueError, "ruleId"):
-            build_diffs(after=content)
+        parsed = parse_sarif_report(content, "report.sarif", "head")
+        self.assertEqual(parsed.rule_ids, set())
+        self.assertEqual(len(parsed), 1)
+        with self.assertLogs(level="WARNING") as logs:
+            self.assertEqual(build_diffs(after=content), [])
+        self.assertIn("Inconsistent or missing SARIF ruleId", logs.output[0])
 
-    def test_mixed_rule_ids_and_changed_identity_are_diagnosed(self):
+        # One result without an ID does not prevent valid results in the same report being used.
+        document = json.loads(sarif())
+        missing_id_result = json.loads(sarif("S9999"))["runs"][0]["results"][0]
+        del missing_id_result["ruleId"]
+        document["runs"][0]["results"].append(missing_id_result)
+        rule, = build_diffs(after=json.dumps(document))
+        self.assertEqual(rule.rule_key, "S1125")
+        self.assertEqual(len(rule.file_diffs[0].added_locations), 1)
+
+    def test_mixed_rule_ids_and_changed_identity_are_skipped(self):
         document = json.loads(sarif())
         document["runs"].extend(json.loads(sarif("S9999"))["runs"])
         for before, after in ((None, json.dumps(document)), (sarif(), sarif("S9999", message="changed")),
                               (None, sarif("java:")), (None, sarif(":S1125"))):
-            with self.subTest(before=before), self.assertRaisesRegex(ValueError, "ruleId"):
-                build_diffs(before=before, after=after)
+            with self.subTest(before=before), self.assertLogs(level="WARNING"):
+                self.assertEqual(build_diffs(before=before, after=after), [])
+
+    def test_invalid_rule_keys_are_skipped_with_a_warning(self):
+        for rule_id in ("S 1125", "S1125/Bad", "python:bad+key"):
+            with self.subTest(rule_id=rule_id), self.assertLogs(level="WARNING") as logs:
+                self.assertEqual(build_diffs(after=sarif(rule_id)), [])
+            self.assertIn("Invalid SARIF ruleId", logs.output[0])
+
+    def test_inconsistent_report_identity_does_not_stop_other_ruling_diffs(self):
+        bad_path = "private/its/ruling/src/test/resources/expected/Akka.NET/bad.sarif"
+        good_path = "private/its/ruling/src/test/resources/expected/Akka.NET/good.sarif"
+        inconsistent = json.loads(sarif())
+        inconsistent["runs"].extend(json.loads(sarif("S9999"))["runs"])
+        reports = {
+            (bad_path, "base"): None,
+            (bad_path, "head"): parse_sarif_report(json.dumps(inconsistent), bad_path, "head"),
+            (good_path, "base"): None,
+            (good_path, "head"): parse_sarif_report(sarif(), good_path, "head"),
+        }
+        action_io = GitHubActionIO()
+        with patch.object(
+            action_io, "load_sarif_at_ref", side_effect=lambda path, ref: reports[(path, ref)]
+        ), patch("ruling_diff_core_lib.snippet_generation.Path.read_text", return_value="source"):
+            with self.assertLogs(level="WARNING") as logs:
+                diffs = core.build_rule_diffs([bad_path, good_path], "base", "head", action_io)
+        self.assertIn("Inconsistent or missing SARIF ruleId", logs.output[0])
+        self.assertEqual([diff.rule_key for diff in diffs], ["S1125"])
 
     def test_metadata_language_uses_all_results_not_just_rendered_examples(self):
         document = json.loads(sarif())

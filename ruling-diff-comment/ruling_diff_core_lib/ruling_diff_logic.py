@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import re
 from pathlib import PurePosixPath
 
 from ruling_diff_core_lib.models_and_constants import (
@@ -45,6 +46,8 @@ def report_identity(path: str, reports: list[SarifReport]) -> tuple[str, str]:
     repositories = {identity.split(":", 1)[0] for identity in identities if ":" in identity}
     if len(keys) != 1 or "" in keys or len(repositories) > 1 or "" in repositories:
         raise ValueError(f"Inconsistent or missing SARIF ruleId in {path}")
+    if not re.fullmatch(r"[A-Za-z0-9_.-]+", next(iter(keys))):
+        raise ValueError(f"Invalid SARIF ruleId in {path}")
     if repositories:
         return repositories.pop(), keys.pop()
     source_repositories = {
@@ -168,7 +171,11 @@ def build_rule_diff_for_file(
     if not file_diffs:
         return None
     reports = [report for report in (old_report, new_report) if report is not None]
-    repository, rule_key = report_identity(path, reports)
+    try:
+        repository, rule_key = report_identity(path, reports)
+    except ValueError as exc:
+        logging.warning("Skipping ruling report %s: %s", path, exc)
+        return None
     snippets: list[Snippet] = build_snippets_for_rule(
         project,
         file_diffs,
