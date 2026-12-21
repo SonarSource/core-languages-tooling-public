@@ -80,20 +80,32 @@ private/its-enterprise/ruling/src/test/resources/expected/<project-key>/
 
 Generated actual results live under `target/actual/<project-key>/` (Maven) or
 `build/actual/<project-key>/` (Gradle). This action compares committed
-expectations across revisions; it does not read generated actual files.
+expectations at the `base-sha` and `head-sha` commits; it does not read generated
+actual files.
 
 ### Report Comparison
 
-Each project has one expectation file per rule, named:
-`<project-key>/<repo>-<rule>.sarif`.
+Each project directory contains SARIF expectation files. Comments display their
+filenames to distinguish reports for the same rule and project. Filenames do not
+determine rule identity or metadata selection.
+
+Each SARIF result (an entry of `runs[].results[]`) belongs to the rule named by
+its `ruleId`. A qualified ID such as `java:S100` gives the repository (`java`)
+and the rule key (`S100`). An unqualified ID such as .NET's `S1125` gives only
+the rule key; its repository remains empty. A SARIF expectation file can contain
+several rule IDs. The plain diff has one section per project, SARIF expectation
+file and `ruleId` whose findings changed between the `base-sha` and `head-sha`
+commits. If a finding's `ruleId` changes, it is removed from the old rule's
+section and added to the new rule's section. Results without a `ruleId` are
+skipped with a warning.
 
 Findings are read from
-`runs[].results[].locations[].physicalLocation`. Within a rule report, findings
+`runs[].results[].locations[].physicalLocation`. Within a rule section, findings
 are compared by `artifactLocation.uri` (the source filename/component key) and
 `region.startLine`, `startColumn`, `endLine`, `endColumn`, and the result's
 `message.text`, as emitted by LITS.
 Missing messages use an empty string. Messages are compared exactly, including
-whitespace and case. Rule IDs and other metadata do not participate in comparison.
+whitespace and case. Other result metadata does not participate in comparison.
 Findings are compared as
 sets, so duplicate occurrences and result ordering do not affect comparison.
 
@@ -106,13 +118,14 @@ The parser follows the location information emitted by LITS:
 
 An omitted `endLine` defaults to `startLine`, matching LITS. Missing columns use
 integer `0` internally; all `IssueLocation` coordinates remain non-nullable.
-Explicit coordinates must be positive integers. Character/byte offsets,
-lengths, and rule IDs do not affect comparison.
+Explicit coordinates must be positive integers. Character/byte offsets
+and lengths do not affect comparison.
 
-Invalid locations produce an error identifying the report and revision. Changes
-to any comparison field appear as removed and added findings. Comments include
-range coordinates and issue messages, using base sources for removals and head
-sources for additions. All findings are compared; a mismatch does not stop the diff.
+Invalid locations produce an error identifying the SARIF expectation file and
+commit. Changes to any comparison field appear as removed and added findings.
+Removed findings come from the `base-sha` report; added findings come from the
+`head-sha` report. Comments show their range coordinates and messages. Source
+snippets for both use the current checkout, as described below.
 
 ### Source File Resolution
 
@@ -125,9 +138,9 @@ Override with the `sources-root` input parameter (or CLI option) for different
 analyzers.
 
 Snippets for both added and removed issues use source files from the current
-checkout, not from the base or head revision. Only the ruling report comparison
-is revision-based. Initialize the required source submodules in the calling
-workflow; the action does not fetch source content. Missing files produce a
+checkout, rather than retrieving source files from the `base-sha` or `head-sha`
+commits. Only the SARIF expectation files are compared between those commits.
+Initialize the required source submodules in the calling workflow; the action does not fetch source content. Missing files produce a
 placeholder snippet.
 
 When a finding has column coordinates, the snippet underlines its range with

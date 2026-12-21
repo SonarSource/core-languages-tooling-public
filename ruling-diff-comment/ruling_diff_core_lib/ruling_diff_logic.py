@@ -1,55 +1,51 @@
 from __future__ import annotations
 
 import logging
+import re
 from pathlib import PurePosixPath
 
 from ruling_diff_core_lib.models_and_constants import (
     EXPECTED_RULING_ROOTS,
+    FindingsByFile,
     IssueDiff,
     IssueLocation,
     OptionalSarifReport,
     RulingDiffIO,
     RuleDiff,
-    SarifReport,
     SourceCache,
     Snippet,
 )
 from ruling_diff_core_lib.snippet_generation import build_snippets_for_rule
 
 
-def parse_ruling_path(path: str, ruling_root: str | None = None) -> tuple[str, str, str]:
+def parse_ruling_path(path: str, ruling_root: str | None = None) -> tuple[str, str]:
     ruling_roots = (ruling_root,) if ruling_root is not None else EXPECTED_RULING_ROOTS
     matching_root = next(
         (root for root in ruling_roots if path.startswith(f"{root}/")), None
     )
     if matching_root is None:
         raise ValueError(f"Unexpected ruling path outside expected root: {path}")
-    relative_path = path[len(matching_root) + 1 :]
-    project, filename = parse_ruling_relative_path(relative_path)
-    repository, rule_key = parse_rule_filename(filename)
-    return project, repository, rule_key
+    return parse_ruling_relative_path(path[len(matching_root) + 1 :])
 
 
 def parse_ruling_relative_path(relative_path: str) -> tuple[str, str]:
     parts = PurePosixPath(relative_path).parts
-    if len(parts) != 2:
-        raise ValueError(
-            f"Expected '<project>/<repo>-<rule>.sarif' path, got: {relative_path}"
-        )
+    if len(parts) != 2 or not parts[1].endswith(".sarif"):
+        raise ValueError(f"Expected '<project>/<report>.sarif' path, got: {relative_path}")
     return parts[0], parts[1]
 
 
-def parse_rule_filename(filename: str) -> tuple[str, str]:
-    if not filename.endswith(".sarif"):
-        raise ValueError(f"Expected a .sarif report filename, got: {filename}")
-    basename = filename.removesuffix(".sarif")
-    if "-" not in basename:
-        raise ValueError(f"Expected '<repo>-<ruleKey>.sarif', got: {filename}")
-    repository, rule_key = basename.rsplit("-", 1)
-    if not repository:
-        raise ValueError(f"Missing repo in filename: {filename}")
-    if not rule_key:
-        raise ValueError(f"Missing rule key in filename: {filename}")
+def split_rule_id(rule_id: str) -> tuple[str, str]:
+    """Return (repository, rule key) from a SARIF result's ruleId.
+
+    Accept ``<repository>:<rule key>`` (for example, ``java:S100``) or an
+    unqualified rule key (for example, ``S1125``), which returns an empty
+    repository. Each part may contain only ASCII letters, digits, ``_``,
+    ``.`` and ``-``; an invalid or empty rule key raises ValueError.
+    """
+    repository, _, rule_key = rule_id.rpartition(":")
+    if not re.fullmatch(r"[A-Za-z0-9_.-]+", rule_key) or not re.fullmatch(r"[A-Za-z0-9_.-]*", repository):
+        raise ValueError(f"Invalid SARIF ruleId: {rule_id!r}")
     return repository, rule_key
 
 
@@ -85,7 +81,7 @@ def strip_project_key(key: str) -> str:
 
 
 def diff_sarif_reports(
-    old: OptionalSarifReport, new: OptionalSarifReport
+    old: FindingsByFile | None, new: FindingsByFile | None
 ) -> list[IssueDiff]:
     old_map = old or {}
     new_map = new or {}
@@ -100,7 +96,7 @@ def diff_sarif_reports(
 
 
 def diff_single_file_key(
-    key: str, old_map: SarifReport, new_map: SarifReport
+    key: str, old_map: FindingsByFile, new_map: FindingsByFile
 ) -> IssueDiff | None:
     old_locations = set(old_map.get(key, []))
     new_locations = set(new_map.get(key, []))
@@ -123,50 +119,49 @@ def build_rule_diffs(
 ) -> list[RuleDiff]:
     source_cache: SourceCache = {}
     diffs = [
-        build_rule_diff_for_file(
-            path,
-            base_sha,
-            head_sha,
-            source_cache,
-            io,
-        )
+        rule_diff
         for path in sorted(changed_files)
+        for rule_diff in build_rule_diffs_for_file(path, base_sha, head_sha, source_cache, io)
     ]
-    return sorted(
-        [rule_diff for rule_diff in diffs if rule_diff is not None],
-        key=lambda diff: (diff.project, diff.repo, diff.rule_key),
-    )
+    return sorted(diffs, key=lambda diff: (diff.project, diff.repo, diff.rule_key))
 
 
-def build_rule_diff_for_file(
+def build_rule_diffs_for_file(
     path: str,
     base_sha: str,
     head_sha: str,
     source_cache: SourceCache,
     io: RulingDiffIO,
-) -> RuleDiff | None:
+) -> list[RuleDiff]:
+    """Build one rule diff per SARIF ruleId with changed findings in this ruling file."""
     try:
-        project, repository, rule_key = parse_ruling_path(path, io.ruling_root)
+        project, report_filename = parse_ruling_path(path, io.ruling_root)
     except ValueError as exc:
         logging.warning("Skipping unrecognized ruling path %s: %s", path, exc)
-        return None
+        return []
     old_report: OptionalSarifReport = io.load_sarif_at_ref(path, base_sha)
     new_report: OptionalSarifReport = io.load_sarif_at_ref(path, head_sha)
-    file_diffs: list[IssueDiff] = diff_sarif_reports(old_report, new_report)
-    if not file_diffs:
-        return None
-    snippets: list[Snippet] = build_snippets_for_rule(
-        project,
-        file_diffs,
-        source_cache,
-        io,
-    )
-    return RuleDiff(
-        project=project,
-        repo=repository,
-        rule_key=rule_key,
-        file_diffs=file_diffs,
-        snippets=snippets,
-        is_new_file=old_report is None,
-        is_deleted_file=new_report is None,
-    )
+    old_by_rule = old_report.by_rule_id if old_report is not None else {}
+    new_by_rule = new_report.by_rule_id if new_report is not None else {}
+    rule_diffs = []
+    for rule_id in sorted(set(old_by_rule) | set(new_by_rule)):
+        file_diffs: list[IssueDiff] = diff_sarif_reports(old_by_rule.get(rule_id), new_by_rule.get(rule_id))
+        if not file_diffs:
+            continue
+        try:
+            repository, rule_key = split_rule_id(rule_id)
+        except ValueError as exc:
+            logging.warning("Skipping results of ruling file %s: %s", path, exc)
+            continue
+        snippets: list[Snippet] = build_snippets_for_rule(project, file_diffs, source_cache, io)
+        rule_diffs.append(RuleDiff(
+            project=project,
+            repo=repository,
+            rule_key=rule_key,
+            file_diffs=file_diffs,
+            snippets=snippets,
+            is_new_file=old_report is None,
+            is_deleted_file=new_report is None,
+            report_filename=report_filename,
+        ))
+    return rule_diffs

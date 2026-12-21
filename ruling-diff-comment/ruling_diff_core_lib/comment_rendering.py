@@ -39,7 +39,7 @@ def format_comment_header(rule_diffs: list[RuleDiff]) -> str:
             COMMENT_MARKER,
             "## Ruling Diff Summary",
             "",
-            f"Detected changes in {len(rule_diffs)} rule files: {removed} issues removed, {added} issues added.",
+            f"Detected changes in {len(rule_diffs)} rule sections: {removed} issues removed, {added} issues added.",
             "",
         ]
     )
@@ -86,10 +86,13 @@ def format_rule_section(rule_diff: RuleDiff) -> str:
 def format_rule_summary(rule_diff: RuleDiff) -> str:
     removed = sum(len(diff.removed_locations) for diff in rule_diff.file_diffs)
     added = sum(len(diff.added_locations) for diff in rule_diff.file_diffs)
+    repository = f" (<code>{escape(rule_diff.repo)}</code>)" if rule_diff.repo else ""
     summary_parts = [
-        f"<b>{rule_diff.rule_key}</b> (<code>{rule_diff.repo}</code>) on <b>{rule_diff.project}</b>",
+        f"<b>{escape(rule_diff.rule_key)}</b>{repository} on <b>{escape(rule_diff.project)}</b>",
         f"{removed} issues removed, {added} issues added",
     ]
+    if rule_diff.report_filename:
+        summary_parts.append(f"<code>{escape(rule_diff.report_filename)}</code>")
     if rule_diff.is_new_file:
         summary_parts.append("new ruling file")
     if rule_diff.is_deleted_file:
@@ -101,6 +104,7 @@ _FENCE_BY_EXT = {
     ".py": "python",
     ".java": "java",
     ".cs": "csharp",
+    ".vb": "vbnet",
     ".js": "javascript",
     ".ts": "typescript",
     ".cpp": "cpp",

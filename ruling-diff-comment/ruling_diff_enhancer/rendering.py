@@ -28,11 +28,15 @@ def change_counts(rule_diffs: list[RuleDiff]) -> tuple[int, int]:
     return removed, added
 
 
+def rule_label(rule: RuleDiff) -> str:
+    return f"{rule.repo}:{rule.rule_key}" if rule.repo else rule.rule_key
+
+
 def overview_row(
     rule_diffs: list[RuleDiff], report: dict | None, anchor: str | None,
 ) -> str:
     rule = rule_diffs[0]
-    label = table_text(f"{rule.repo}:{rule.rule_key}")
+    label = table_text(rule_label(rule))
     if anchor:
         label = f"[{label}](#{anchor})"
     projects = ", ".join(dict.fromkeys(table_text(diff.project) for diff in rule_diffs))
@@ -56,12 +60,19 @@ def take_selection(project: str, snippet: Snippet, selections: list[dict]) -> di
     return None
 
 
+def report_label(rule: RuleDiff) -> str:
+    project = escape(rule.project)
+    if rule.report_filename:
+        return f"{project} — <code>{escape(rule.report_filename)}</code>"
+    return project
+
+
 def _empty_project_lines(rule_diffs: list[RuleDiff]) -> list[str]:
     lines: list[str] = []
     for diff in rule_diffs:
         if not diff.snippets:
             lines.extend([
-                f"#### {escape(diff.project)}", "",
+                f"#### {report_label(diff)}", "",
                 "No source snippets available for this project.", "",
             ])
     return lines
@@ -77,13 +88,13 @@ def _format_rule_group_with_count(
     """
     rule = rule_diffs[0]
     removed, added = change_counts(rule_diffs)
-    projects = ", ".join(escape(diff.project) for diff in rule_diffs)
+    projects = ", ".join(dict.fromkeys(escape(diff.project) for diff in rule_diffs))
     assessment = (
         f"{format_opinion(report['opinion'])} | **Confidence:** {report['confidence']}"
         if report else "⚠️ Not automatically assessed"
     )
     heading = (
-        f"### {escape(rule.repo)}:{rule.rule_key}\n"
+        f"### {escape(rule_label(rule))}\n"
         f"**Projects:** {projects} · **Removed:** {removed} · **Added:** {added}"
         f" · **Automated assessment:** {assessment}"
     )
@@ -99,7 +110,7 @@ def _format_rule_group_with_count(
         lines.extend(["No automated review available for this rule.", ""])
     selections = list(report["selected_examples"]) if report else []
     examples = [
-        (diff.project, snippet, take_selection(diff.project, snippet, selections))
+        (report_label(diff), snippet, take_selection(diff.project, snippet, selections))
         for diff in rule_diffs
         for snippet in diff.snippets
     ]
@@ -113,7 +124,7 @@ def _format_rule_group_with_count(
         return f"{total_examples - shown} source examples omitted because the comment is too large."
 
     def example_lines(project: str, snippet: Snippet, selection: dict | None, new_project: bool) -> list[str]:
-        block: list[str] = [f"#### {escape(project)}", ""] if new_project else []
+        block: list[str] = [f"#### {project}", ""] if new_project else []
         if selection:
             label = selection["classification"].replace("_", " ").capitalize()
             block.extend([f"**Automated selection: {label}**", "", selection["rationale"], ""])

@@ -8,9 +8,19 @@ Portkey API key are set, the main script includes reviews in the diff comment.
 
 The enhancer discovers `sonarpedia.json` under the analyzer checkout, resolves
 `rules-metadata-path` relative to each configuration, and loads local rule HTML
-and JSON metadata. Missing, invalid, or ambiguous metadata is an error rather
+and JSON metadata. Missing or invalid metadata is an error rather
 than a reason to guess a specification. Metadata paths must stay within the
 analyzer repository.
+
+The rule key comes from the SARIF `ruleId`. When several Sonarpedia
+configurations define the same rule key, for instance for C# and VB.NET, all
+their specifications are given to the model in `rule_specifications`. Each
+entry contains the HTML, JSON metadata, and repository-relative Sonarpedia,
+HTML and JSON paths that identify its source. No variant is selected or
+rejected because several configurations define the rule key. The model uses
+the specifications relevant to the examples. This requires no language mapping
+or new action input. The shared action keeps the plain diff if enhancement
+fails.
 
 ## Model Connection
 

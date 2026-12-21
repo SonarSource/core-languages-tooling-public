@@ -28,7 +28,22 @@ class IssueLocation:
         )
 
 
-SarifReport = dict[str, list[IssueLocation]]
+FindingsByFile = dict[str, list[IssueLocation]]
+
+
+class SarifReport(FindingsByFile):
+    """A report's findings in two views: all by file, and each ruleId by file.
+
+    The inherited mapping supports location comparisons across all results.
+    ``by_rule_id`` lets ruling comments compare each rule independently.
+    Both views contain the same parsed findings; empty reports have neither.
+    """
+
+    def __init__(self, *args, by_rule_id: dict[str, FindingsByFile] | None = None, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.by_rule_id = dict(by_rule_id or {})
+
+
 OptionalSarifReport = SarifReport | None
 SourceLines = list[str]
 OptionalSourceLines = SourceLines | None
@@ -89,3 +104,4 @@ class RuleDiff:
     snippets: list[Snippet]
     is_new_file: bool
     is_deleted_file: bool
+    report_filename: str = ""
