@@ -197,3 +197,34 @@ Invalid configuration fails with an argument diagnostic. If a source file cannot
 be decoded, the action logs its path and encoding and shows an unavailable-source
 placeholder. Other snippets remain available. Source files are never rewritten
 or transcoded.
+
+## Automatic PVF requests
+
+Set `trigger-pvf: 'true'` only in repositories already onboarded to PVF.
+The default is `'false'`. When ruling issue deltas exist, the diff comment
+includes an explanation followed by a standalone `/pvf` command.
+A `negative` or `very_negative` AI opinion suppresses the command and adds:
+`Some changes need to be investigated before triggering PVF.`
+If AI review is disabled or unavailable, the opt-in request is still allowed.
+
+The action reads all pages of PR comments before posting. An existing valid
+command prevents another request. Later updates remove the automatic command
+and retain a hidden marker to prevent repeated requests on subsequent runs.
+The marker records a request, not a successful PVF run. Concurrent action runs
+must be serialized by the calling workflow to prevent simultaneous requests.
+
+The optional `github-token` input controls the token used to post the diff
+comment. Its default is `${{ github.token }}`. To trigger the PVF comment
+workflow, pass an existing appropriately scoped GitHub App token or PAT:
+
+```yaml
+with:
+  ruling-failed: ${{ needs.ruling.outputs.ruling-failed }}
+  trigger-pvf: 'true'
+  github-token: ${{ secrets.PVF_COMMENT_TOKEN }}
+```
+
+The token must permit PR comment writes and reactions. Configure the caller's
+secret using the repository's credential process. This input does not change
+checkout or Git push authentication. The built-in token cannot trigger the PVF
+comment workflow. Enabling the input alone does not onboard a repository.

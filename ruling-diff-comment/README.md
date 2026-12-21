@@ -326,3 +326,23 @@ Invalid configuration fails with an argument diagnostic. If a source file cannot
 be decoded, the action logs its path and encoding and shows an unavailable-source
 placeholder. Other snippets remain available. Source files are never rewritten
 or transcoded.
+
+## Automatic PVF requests
+
+Set `trigger-pvf: 'true'` only in repositories already onboarded to PVF.
+The default is `'false'`. When ruling issue deltas exist, the diff comment
+includes an explanation followed by a standalone `/pvf` command.
+A `negative` or `very_negative` AI opinion suppresses the command and adds:
+`Some changes need to be investigated before triggering PVF.`
+If AI review is disabled or unavailable, the opt-in request is still allowed.
+
+The action reads all pages of PR comments before posting. An existing valid
+command prevents another request. Later updates remove the automatic command
+and retain a hidden marker to prevent repeated requests on subsequent runs.
+The marker records a request, not a successful PVF run. Concurrent action runs
+must be serialized by the calling workflow to prevent simultaneous requests.
+
+Supply an appropriately scoped GitHub App token or PAT through `GH_TOKEN` to
+trigger comment workflows. The built-in `GITHUB_TOKEN` cannot trigger them.
+Preview modes accept `--trigger-pvf true` and show the proposed request without
+reading PR comments or posting to GitHub. Preview output cannot detect duplicates.

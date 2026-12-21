@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import subprocess
 from pathlib import Path
 
@@ -12,6 +13,10 @@ from ruling_diff_core_lib.models_and_constants import (
     PROJECT_SOURCE_OVERRIDES,
     OptionalSarifReport,
 )
+
+PVF_REQUEST = "Calling PVF because of ruling changes, to get a broader view of the PR impact:\n\n/pvf"
+PVF_REQUESTED_MARKER = "<!-- ruling-pvf-requested -->"
+
 
 RULING_SOURCES_SUBMODULE = "its/sources"
 SOURCES_INTERNAL_RULING_ROOT = "private/its-enterprise/sources_internal_ruling"
@@ -193,8 +198,36 @@ def get_existing_comment_id(pr_number: str, repository: str) -> str | None:
     return None
 
 
-def post_or_update_comment(pr_number: str, repository: str, body: str) -> None:
-    comment_id = get_existing_comment_id(pr_number, repository)
+def has_pvf_request(body: str) -> bool:
+    # Match the command token and separators accepted by pvf-comment.
+    return any(re.match(r"^[ \t]*/pvf(?:[ ,\t]|$)", line) for line in body.splitlines())
+
+
+def prepare_pvf_request(body: str, comments: list[dict]) -> str:
+    already_requested = any(
+        has_pvf_request(comment.get("body") or "")
+        or PVF_REQUESTED_MARKER in (comment.get("body") or "")
+        for comment in comments
+    )
+    if already_requested:
+        body = body.replace(PVF_REQUEST, "PVF was already requested for this PR.")
+    if already_requested or PVF_REQUEST in body:
+        body = f"{body}\n\n{PVF_REQUESTED_MARKER}"
+    return body
+
+
+def post_or_update_comment(
+    pr_number: str, repository: str, body: str, *, trigger_pvf: bool = False,
+) -> None:
+    comments = run_gh_paginated_items(
+        f"repos/{repository}/issues/{pr_number}/comments?per_page=100"
+    )
+    comment_id = next((str(comment["id"]) for comment in comments
+                       if COMMENT_MARKER in (comment.get("body") or "")), None)
+    if trigger_pvf or any(
+        PVF_REQUESTED_MARKER in (comment.get("body") or "") for comment in comments
+    ):
+        body = prepare_pvf_request(body, comments)
     if comment_id is None:
         logging.info("Posting new ruling diff comment on PR #%s", pr_number)
         comment = run_gh_json(

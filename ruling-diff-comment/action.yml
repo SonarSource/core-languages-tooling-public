@@ -2,6 +2,10 @@ name: 'Ruling Diff Comment'
 description: 'Posts a human-readable summary of ruling file changes on PRs'
 
 inputs:
+  trigger-pvf:
+    description: 'Request PVF for ruling changes; enable only in PVF-onboarded repositories'
+    required: false
+    default: 'false'
   project-encodings:
     description: 'JSON object mapping ruling project keys to source encodings; unspecified projects use UTF-8'
     required: false
@@ -35,6 +39,7 @@ runs:
       shell: bash
       env:
         GH_TOKEN: ${{ env.GH_TOKEN }}
+        TRIGGER_PVF: ${{ inputs.trigger-pvf }}
         PR_NUMBER: ${{ inputs.pr-number }}
         REPOSITORY: ${{ inputs.repository }}
         BASE_SHA: ${{ inputs.base-sha }}
@@ -49,6 +54,7 @@ runs:
           enhancer_args+=(--extra enhancer)
         fi
         uv run --project "${{ github.action_path }}" --python 3.13.17 "${enhancer_args[@]}" python "${{ github.action_path }}/ruling_diff.py" \
+          --trigger-pvf "$TRIGGER_PVF" \
           --pr-number "$PR_NUMBER" \
           --repository "$REPOSITORY" \
           --base-sha "$BASE_SHA" \

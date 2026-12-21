@@ -17,6 +17,7 @@ from ruling_diff_io import (
     RULING_SOURCES_SUBMODULE,
     get_changed_ruling_files,
     post_or_update_comment,
+    PVF_REQUEST,
 )
 
 REVIEW_TIME_SURVEY = """----
@@ -54,6 +55,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description="Generate a ruling diff comment and post it or preview it locally"
     )
+    parser.add_argument("--trigger-pvf", choices=("true", "false"), default="false",
+                        help="Request PVF for ruling changes (only for onboarded repositories)")
     parser.add_argument("--pr-number")
     parser.add_argument("--repository")
     preview = parser.add_mutually_exclusive_group()
@@ -99,21 +102,31 @@ def has_required_context(args: argparse.Namespace) -> bool:
     )
 
 
-def add_enhancer_review(comment: str, rule_diffs: list[RuleDiff]) -> str:
+def add_enhancer_review(
+    comment: str, rule_diffs: list[RuleDiff], trigger_pvf: bool = False,
+) -> str:
     model = os.environ.get("DSPY_MODEL", "").strip()
-    if not model:
-        return comment
-    try:
-        if not has_api_key():
-            return comment
-        reports = review_comment(comment, Path.cwd(), model=model)
-        return format_reviewed_comment(rule_diffs, reports)
-    except Exception as error:
-        logging.warning(
-            "AI ruling diff review unavailable (%s); keeping the original diff comment.",
-            type(error).__name__,
+    needs_investigation = False
+    if model and has_api_key():
+        try:
+            reports = review_comment(comment, Path.cwd(), model=model)
+            reviewed = format_reviewed_comment(rule_diffs, reports)
+            needs_investigation = any(
+                report["opinion"] in ("negative", "very_negative") for report in reports
+            )
+            comment = reviewed
+        except Exception as error:
+            logging.warning(
+                "AI ruling diff review unavailable (%s); keeping the original diff comment.",
+                type(error).__name__,
+            )
+    if trigger_pvf:
+        message = (
+            "Some changes need to be investigated before triggering PVF."
+            if needs_investigation else PVF_REQUEST
         )
-        return comment
+        comment = f"{comment.rstrip()}\n\n{message}"
+    return comment
 
 
 def generate_comment(
@@ -122,6 +135,7 @@ def generate_comment(
     ruling_root: str | None = None,
     sources_root: str = RULING_SOURCES_SUBMODULE,
     project_encodings: dict[str, str] | None = None,
+    trigger_pvf: bool = False,
 ) -> str | None:
     changed_files = get_changed_ruling_files(
         base_sha, head_sha, ruling_root
@@ -143,7 +157,8 @@ def generate_comment(
         return None
 
     comment = format_comment(rule_diffs)
-    return f"{add_enhancer_review(comment, rule_diffs).rstrip()}\n\n{REVIEW_TIME_SURVEY}"
+    reviewed = add_enhancer_review(comment, rule_diffs, trigger_pvf)
+    return f"{reviewed.rstrip()}\n\n{REVIEW_TIME_SURVEY}"
 
 
 def resolve_output_file(output_file: str) -> Path:
@@ -173,7 +188,8 @@ def main(argv: list[str] | None = None) -> None:
         return
 
     comment = generate_comment(
-        args.base_sha, args.head_sha, args.ruling_root, args.sources_root, args.project_encodings
+        args.base_sha, args.head_sha, args.ruling_root, args.sources_root,
+        args.project_encodings, args.trigger_pvf == "true",
     )
     if args.dry_run:
         if comment:
@@ -181,7 +197,10 @@ def main(argv: list[str] | None = None) -> None:
     elif output_file is not None:
         write_output_file(output_file, comment)
     elif comment:
-        post_or_update_comment(args.pr_number, args.repository, comment)
+        post_or_update_comment(
+            args.pr_number, args.repository, comment,
+            trigger_pvf=args.trigger_pvf == "true",
+        )
 
 
 def entrypoint() -> int:

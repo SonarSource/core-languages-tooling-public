@@ -223,7 +223,7 @@ class RulingDiffCLITest(unittest.TestCase):
 
                 build.assert_called_once_with(["ruling.json"], "base", "head", io_factory.return_value)
                 render.assert_called_once_with(["diff"])
-                enhance.assert_called_once_with("markdown", ["diff"])
+                enhance.assert_called_once_with("markdown", ["diff"], False)
                 if dry_run:
                     self.assertEqual(
                         output.getvalue(),
@@ -235,6 +235,7 @@ class RulingDiffCLITest(unittest.TestCase):
                     post.assert_called_once_with(
                         "123", "org/repo",
                         f"enhanced markdown\n\n{cli.REVIEW_TIME_SURVEY}",
+                        trigger_pvf=False,
                     )
 
     def test_output_file_writes_generated_comment(self) -> None:
@@ -249,7 +250,7 @@ class RulingDiffCLITest(unittest.TestCase):
                     "--head-sha", "head",
                 ])
             self.assertEqual(output_file.read_text(encoding="utf-8"), "enhanced markdown")
-            generate.assert_called_once_with("base", "head", None, io.RULING_SOURCES_SUBMODULE, {})
+            generate.assert_called_once_with("base", "head", None, io.RULING_SOURCES_SUBMODULE, {}, False)
             post.assert_not_called()
 
     def test_output_file_accepts_tmp_when_tmpdir_differs(self) -> None:
@@ -323,7 +324,7 @@ class RulingDiffCLITest(unittest.TestCase):
         io_factory.assert_called_once_with("custom/expected", "its/sources", None)
         build.assert_called_once_with(["ruling.sarif"], "base", "head", io_factory.return_value)
         render.assert_called_once_with(["diff"])
-        enhance.assert_called_once_with("markdown", ["diff"])
+        enhance.assert_called_once_with("markdown", ["diff"], False)
 
     def test_dry_run_without_deltas_prints_nothing(self) -> None:
         args = self.parse_args("--dry-run", "--base-sha", "base", "--head-sha", "head")

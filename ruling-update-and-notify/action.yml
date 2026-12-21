@@ -3,6 +3,14 @@ description: 'Commits ruling artifact updates directly to the triggering PR bran
 author: 'SonarSource'
 
 inputs:
+  github-token:
+    description: 'Token for posting the diff comment; use an App token or PAT to trigger PVF workflows'
+    required: false
+    default: ${{ github.token }}
+  trigger-pvf:
+    description: 'Request PVF for ruling changes; enable only in PVF-onboarded repositories'
+    required: false
+    default: 'false'
   project-encodings:
     description: 'JSON object mapping ruling project keys to source encodings; unspecified projects use UTF-8'
     required: false
@@ -120,5 +128,6 @@ runs:
         head-sha: ${{ steps.commit-ruling-update.outputs.update-sha }}
         sources-root: ${{ steps.ruling-paths.outputs.sources-root }}
         project-encodings: ${{ inputs.project-encodings }}
+        trigger-pvf: ${{ inputs.trigger-pvf }}
       env:
-        GH_TOKEN: ${{ github.token }}
+        GH_TOKEN: ${{ inputs.github-token }}

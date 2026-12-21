@@ -42,7 +42,7 @@ jobs:
       - name: Run ruling-diff-comment unit tests
         run: |
           cd ruling-diff-comment
-          uv run --locked python -m unittest discover -v -s . -p "test_ruling_diff.py"
+          uv run --locked python -m unittest -v test_ruling_diff test_pvf_request
 
       - name: Run ruling-diff-comment enhancer unit tests
         if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.head.repo.fork }}
