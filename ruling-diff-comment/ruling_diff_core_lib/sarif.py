@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import logging
 
 from ruling_diff_core_lib.models_and_constants import IssueLocation, SarifReport
 
@@ -16,22 +17,30 @@ def parse_sarif_report(content: str, path: str, ref: str) -> SarifReport:
     report = require_object(data, context)
     runs = require_list(report.get("runs"), f"{context}: runs")
     normalized = SarifReport()
+    skipped = 0
     for run in runs:
         results = require_list(require_object(run, context).get("results", []), f"{context}: results")
         for result in results:
             result = require_object(result, context)
-            if "ruleId" in result:
-                normalized.rule_ids.add(require_rule_id(result, context))
-            message = parse_sarif_message(result, context)
-            locations = require_list(
-                result.get("locations"), f"{context}: locations"
-            )
-            if not locations:
-                raise ValueError(f"{context}: result must have a source location")
-            for location in locations:
-                filename, region = parse_sarif_location(location, context, message)
+            findings = parse_sarif_result(result, context)
+            if "ruleId" not in result:
+                skipped += 1
+                continue
+            rule_findings = normalized.by_rule_id.setdefault(require_rule_id(result, context), {})
+            for filename, region in findings:
                 normalized.setdefault(filename, []).append(region)
+                rule_findings.setdefault(filename, []).append(region)
+    if skipped:
+        logging.warning("%s: skipped %d results without ruleId", context, skipped)
     return normalized
+
+
+def parse_sarif_result(result: dict, context: str) -> list[tuple[str, IssueLocation]]:
+    message = parse_sarif_message(result, context)
+    locations = require_list(result.get("locations"), f"{context}: locations")
+    if not locations:
+        raise ValueError(f"{context}: result must have a source location")
+    return [parse_sarif_location(location, context, message) for location in locations]
 
 
 def parse_sarif_message(result: dict, context: str) -> str:

@@ -408,7 +408,7 @@ class FakeRulingDiffIO:
         if report is None:
             return None
         rule_id = self.rule_ids.get(path, "python:S100")
-        return SarifReport(report, rule_ids={rule_id} if report else set())
+        return SarifReport(report, by_rule_id={rule_id: report} if report else {})
 
     def resolve_source_path(self, project: str, file_path: str) -> str:
         self.resolve_calls.append((project, file_path))

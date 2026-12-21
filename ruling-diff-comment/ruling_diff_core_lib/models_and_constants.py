@@ -28,12 +28,15 @@ class IssueLocation:
         )
 
 
-class SarifReport(dict[str, list[IssueLocation]]):
-    """Finding locations with the rule IDs from the SARIF results."""
+FindingsByFile = dict[str, list[IssueLocation]]
 
-    def __init__(self, *args, rule_ids: set[str] | None = None, **kwargs):
+
+class SarifReport(FindingsByFile):
+    """Finding locations of all results, also grouped by the results' SARIF ruleId."""
+
+    def __init__(self, *args, by_rule_id: dict[str, FindingsByFile] | None = None, **kwargs):
         super().__init__(*args, **kwargs)
-        self.rule_ids = set(rule_ids or ())
+        self.by_rule_id = dict(by_rule_id or {})
 
 
 OptionalSarifReport = SarifReport | None

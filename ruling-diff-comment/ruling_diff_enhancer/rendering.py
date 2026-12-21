@@ -28,11 +28,15 @@ def change_counts(rule_diffs: list[RuleDiff]) -> tuple[int, int]:
     return removed, added
 
 
+def rule_label(rule: RuleDiff) -> str:
+    return f"{rule.repo}:{rule.rule_key}" if rule.repo else rule.rule_key
+
+
 def overview_row(
     rule_diffs: list[RuleDiff], report: dict | None, anchor: str | None,
 ) -> str:
     rule = rule_diffs[0]
-    label = table_text(f"{rule.repo}:{rule.rule_key}")
+    label = table_text(rule_label(rule))
     if anchor:
         label = f"[{label}](#{anchor})"
     projects = ", ".join(dict.fromkeys(table_text(diff.project) for diff in rule_diffs))
@@ -77,13 +81,13 @@ def _format_rule_group_with_count(
     """
     rule = rule_diffs[0]
     removed, added = change_counts(rule_diffs)
-    projects = ", ".join(escape(diff.project) for diff in rule_diffs)
+    projects = ", ".join(dict.fromkeys(escape(diff.project) for diff in rule_diffs))
     assessment = (
         f"{format_opinion(report['opinion'])} | **Confidence:** {report['confidence']}"
         if report else "⚠️ Not automatically assessed"
     )
     heading = (
-        f"### {escape(rule.repo)}:{rule.rule_key}\n"
+        f"### {escape(rule_label(rule))}\n"
         f"**Projects:** {projects} · **Removed:** {removed} · **Added:** {added}"
         f" · **Automated assessment:** {assessment}"
     )

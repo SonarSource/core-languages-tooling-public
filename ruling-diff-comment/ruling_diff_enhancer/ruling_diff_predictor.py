@@ -24,9 +24,11 @@ class Review(BaseModel):
 
 REVIEW_INSTRUCTIONS = """Review a static-analysis rule change against its specification.
 
-    Evidence keys: rule_key identifies the rule and repository identifies its
-    language or rule repository. rule_html and rule_metadata are local rule
-    specifications. change_counts gives total added and removed findings, which
+    Evidence keys: rule_key identifies the rule and repository, when not empty,
+    identifies its language or rule repository. rule_specifications lists the
+    local rule specifications (html and json metadata) defining rule_key; when
+    there are several, for instance one per language, use the one matching the
+    language of the examples. change_counts gives total added and removed findings, which
     can exceed the visible examples. examples contains only snippets visible in
     the diff comment. max_examples is the selection upper bound (at most three;
     prefer one unless cases materially differ).
@@ -114,8 +116,9 @@ def _review_change(change: dict, predictor, max_examples: int) -> dict:
     prediction = predictor(
             rule_key=change["rule_key"],
             repository=change["repository"],
-            rule_html=change["metadata"]["html"],
-            rule_metadata=change["metadata"]["json"],
+            rule_specifications=[
+                {"html": metadata["html"], "metadata": metadata["json"]} for metadata in change["metadata"]
+            ],
             change_counts={"added": change["added_count"], "removed": change["removed_count"]},
             examples=change["examples"],
             max_examples=max_examples,
@@ -126,10 +129,7 @@ def _review_change(change: dict, predictor, max_examples: int) -> dict:
     return {
             "rule_key": change["rule_key"],
             "repository": change["repository"],
-            "metadata_paths": {
-                key: change["metadata"][key]
-                for key in ("sonarpedia_path", "html_path", "json_path")
-            },
+            "metadata_paths": _metadata_paths(change),
             "added_count": change["added_count"],
             "removed_count": change["removed_count"],
             "available_examples": len(change["examples"]),
@@ -151,9 +151,16 @@ def _failed_review(change: dict, error: Exception) -> dict:
             summary += f" Invalid response fields: {', '.join(fields)}."
     return {
         "rule_key": change["rule_key"], "repository": change["repository"],
-        "metadata_paths": {key: change["metadata"][key] for key in ("sonarpedia_path", "html_path", "json_path")},
+        "metadata_paths": _metadata_paths(change),
         "added_count": change["added_count"], "removed_count": change["removed_count"],
         "available_examples": len(change["examples"]), "opinion": "neutral", "confidence": "low",
         "summary": summary,
         "selected_examples": [], "error": {"type": error_type, "message": str(error)},
     }
+
+
+def _metadata_paths(change: dict) -> list[dict]:
+    return [
+        {key: metadata[key] for key in ("sonarpedia_path", "html_path", "json_path")}
+        for metadata in change["metadata"]
+    ]

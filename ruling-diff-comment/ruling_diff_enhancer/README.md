@@ -8,19 +8,14 @@ Portkey API key are set, the main script includes reviews in the diff comment.
 
 The enhancer discovers `sonarpedia.json` under the analyzer checkout, resolves
 `rules-metadata-path` relative to each configuration, and loads local rule HTML
-and JSON metadata. Missing, invalid, or ambiguous metadata is an error rather
+and JSON metadata. Missing or invalid metadata is an error rather
 than a reason to guess a specification. Metadata paths must stay within the
 analyzer repository.
 
-The diff producer supplies rule identity from SARIF `ruleId` values. For .NET,
-qualified repositories (`csharpsquid` or `vbnet`) select the existing Sonarpedia
-`languages` value (`CSH` or `VBNET`). For bare rule IDs, the producer uses source
-locations from the full SARIF report to identify C# or VB. This also works when
-snippets are omitted. Report filenames and configuration directory names do
-not select the language. No new action input or configuration is required.
-Configurations without language declarations remain candidates; unresolved
-multiple matches still fail. The shared action retains the plain diff if
-metadata selection or enhancement fails.
+The rule key comes from the SARIF `ruleId`. When several Sonarpedia
+configurations define the same rule key, for instance for C# and VB.NET, all
+their specifications are given to the model, which uses the one matching the
+examples. The shared action keeps the plain diff if enhancement fails.
 
 ## Model Connection
 

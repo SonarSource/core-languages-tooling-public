@@ -141,9 +141,10 @@ class MetadataTests(unittest.TestCase):
     def test_nested_config_path_is_relative_to_config_not_repository(self) -> None:
         write_metadata(self.root, "plugin/sonarpedia.json")
         inputs = prepare_inputs(comment_section(), self.root)
-        self.assertEqual(inputs[0]["metadata"]["html_path"], "plugin/rules/S9191.html")
-        self.assertEqual(inputs[0]["metadata"]["json"]["sqKey"], "S9191")
-        self.assertIn("unsafe", inputs[0]["metadata"]["html"])
+        metadata, = inputs[0]["metadata"]
+        self.assertEqual(metadata["html_path"], "plugin/rules/S9191.html")
+        self.assertEqual(metadata["json"]["sqKey"], "S9191")
+        self.assertIn("unsafe", metadata["html"])
 
     def test_ignores_build_and_dependency_directories(self) -> None:
         expected = write_metadata(self.root)
@@ -151,12 +152,15 @@ class MetadataTests(unittest.TestCase):
             write_metadata(self.root, f"{directory}/sonarpedia.json")
         self.assertEqual(find_configurations(self.root), [expected])
 
-    def test_ambiguous_metadata_is_rejected(self) -> None:
+    def test_all_configurations_defining_the_rule_are_gathered(self) -> None:
         write_metadata(self.root)
         write_metadata(self.root, "private/sonarpedia.json")
-        comment = comment_section()
-        with self.assertRaisesRegex(ValueError, "Ambiguous metadata"):
-            prepare_inputs(comment, self.root)
+        write_metadata(self.root, "other/sonarpedia.json", rule_key="S100")
+        inputs = prepare_inputs(comment_section(), self.root)
+        self.assertEqual(
+            [metadata["sonarpedia_path"] for metadata in inputs[0]["metadata"]],
+            ["sonarpedia.json", "private/sonarpedia.json"],
+        )
 
     def test_missing_config_is_actionable(self) -> None:
         comment = comment_section()
@@ -319,7 +323,9 @@ class PredictorTests(unittest.TestCase):
         predictor = Mock(return_value=SimpleNamespace(review=review_data()))
         report, = review_changes(inputs, predictor, max_examples=2)
         self.assertEqual(predictor.call_args.kwargs["rule_key"], "S9191")
-        self.assertEqual(predictor.call_args.kwargs["rule_metadata"]["sqKey"], "S9191")
+        specification, = predictor.call_args.kwargs["rule_specifications"]
+        self.assertEqual(specification["metadata"]["sqKey"], "S9191")
+        self.assertIn("unsafe", specification["html"])
         self.assertEqual(predictor.call_args.kwargs["change_counts"], {"added": 1, "removed": 1})
         self.assertEqual(predictor.call_args.kwargs["max_examples"], 2)
         self.assertEqual(report["selected_examples"][0]["snippet"], self.examples[0]["snippet"])

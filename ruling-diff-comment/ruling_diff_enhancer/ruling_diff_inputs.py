@@ -10,7 +10,7 @@ from typing import Iterator
 
 
 RULE_HEADER = re.compile(
-    r"^<summary><b>([^<]+)</b> \(<code>([^<]+)</code>\) on <b>([^<]+)</b>"
+    r"^<summary><b>([^<]+)</b>(?: \(<code>([^<]+)</code>\))? on <b>([^<]+)</b>"
     r" - (\d+) issues removed, (\d+) issues added"
 )
 EXAMPLE_HEADER = re.compile(
@@ -122,7 +122,7 @@ def _add_rule_header(
     changes: dict[tuple[str, str], RuleChange], header: re.Match[str],
 ) -> tuple[RuleChange, str]:
     rule_key, repository, project, removed, added = header.groups()
-    rule_key, repository, project = unescape(rule_key), unescape(repository), unescape(project)
+    rule_key, repository, project = unescape(rule_key), unescape(repository or ""), unescape(project)
     current = changes.setdefault((repository, rule_key), RuleChange(rule_key, repository))
     current.removed_count += int(removed)
     current.added_count += int(added)
@@ -143,20 +143,15 @@ def find_configurations(repository: Path) -> list[Path]:
     return configurations
 
 
-_REPOSITORY_LANGUAGES = {
-    "csharpsquid": "CSH", "csharp": "CSH", "vbnet": "VBNET",
-}
+def load_rule_metadata(repository: Path, configurations: list[Path], rule_key: str) -> list[dict]:
+    """Return the specifications of every Sonarpedia configuration defining rule_key.
 
-
-def load_rule_metadata(
-    repository: Path, configurations: list[Path], rule_key: str, rule_repository: str = "",
-) -> dict:
+    A rule key may be defined by several configurations, for instance for C# and VB.NET;
+    all of them are given to the reviewer.
+    """
     matches = []
     searched = []
-    language = _REPOSITORY_LANGUAGES.get(rule_repository)
     for config_path in configurations:
-        if not _configuration_matches_language(config_path, language):
-            continue
         metadata_root = _metadata_root(repository, config_path)
         searched.append(str(metadata_root))
         match = _metadata_match(repository, config_path, metadata_root, rule_key)
@@ -164,20 +159,7 @@ def load_rule_metadata(
             matches.append(match)
     if not matches:
         raise ValueError(f"No HTML/JSON metadata pair for {rule_key}. Searched: {', '.join(searched)}")
-    if len(matches) > 1:
-        paths = ", ".join(match["sonarpedia_path"] for match in matches)
-        raise ValueError(f"Ambiguous metadata for {rule_key}: {paths}")
-    return matches[0]
-
-
-def _configuration_matches_language(config_path: Path, language: str | None) -> bool:
-    config = json.loads(config_path.read_text(encoding="utf-8"))
-    languages = config.get("languages") if isinstance(config, dict) else None
-    if languages is None:
-        return True
-    if not isinstance(languages, list) or not all(isinstance(item, str) for item in languages):
-        raise ValueError(f"Invalid languages in {config_path}")
-    return language is None or language in {item.upper() for item in languages}
+    return matches
 
 
 def _metadata_root(repository: Path, config_path: Path) -> Path:
@@ -222,7 +204,7 @@ def prepare_inputs(comment: str, repository: Path) -> list[dict]:
 
 def _prepare_change(change: RuleChange, repository: Path, configurations: list[Path]) -> dict:
     _validate_example_paths(change, repository)
-    return {**asdict(change), "metadata": load_rule_metadata(repository, configurations, change.rule_key, change.repository)}
+    return {**asdict(change), "metadata": load_rule_metadata(repository, configurations, change.rule_key)}
 
 
 def _validate_example_paths(change: RuleChange, repository: Path) -> None:

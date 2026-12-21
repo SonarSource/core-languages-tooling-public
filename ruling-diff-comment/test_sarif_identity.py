@@ -1,11 +1,10 @@
-"""Regressions for SARIF identity and multi-language analyzer metadata."""
+"""Regressions for rules taken from SARIF ruleId and multi-language analyzer metadata."""
 import json
 import os
 import subprocess
 import tempfile
 import unittest
 from pathlib import Path
-from dataclasses import replace
 from unittest.mock import Mock, patch
 
 import ruling_diff as cli
@@ -37,6 +36,10 @@ def write_metadata(root, language, directory):
     (rules / "S1125.html").write_text(f"<p>{language} specification</p>", encoding="utf-8")
 
 
+def sarif_with(*documents):
+    return json.dumps({"runs": [run for document in documents for run in json.loads(document)["runs"]]})
+
+
 def build_diffs(filename="S1125-Akka-netstandard2.0.sarif", before=None, after=None):
     path = f"private/its/ruling/src/test/resources/expected/Akka.NET/{filename}"
     contents = {
@@ -51,31 +54,27 @@ def build_diffs(filename="S1125-Akka-netstandard2.0.sarif", before=None, after=N
 
 
 class SarifIdentityTests(unittest.TestCase):
-    def test_dotnet_project_and_framework_are_labels_and_not_rule_identity(self):
-        for filename in ("S1125-Akka-netstandard2.0.sarif", "S1125-Akka.Cluster-net9.0.sarif",
-                         "S9999-misleading-net472.sarif", "arbitrary.sarif"):
+    def test_report_filename_does_not_affect_rule_or_project(self):
+        for filename in ("S1125-Akka-netstandard2.0.sarif", "S9999-misleading-net472.sarif",
+                         "java-S100.sarif", "arbitrary.sarif"):
             with self.subTest(filename=filename):
                 rule, = build_diffs(filename, after=sarif())
-                self.assertEqual((rule.repo, rule.rule_key), ("csharpsquid", "S1125"))
-                self.assertIn("Akka.NET", rule.project)
-                self.assertIn(filename.removesuffix(".sarif").removeprefix("S1125-"), rule.project)
-        self.assertIn("Akka.NET (Akka-netstandard2.0)", core.format_comment(build_diffs(after=sarif())))
+                self.assertEqual((rule.repo, rule.rule_key, rule.project), ("", "S1125", "Akka.NET"))
+        self.assertIn("<b>S1125</b> on <b>Akka.NET</b>", core.format_comment(build_diffs(after=sarif())))
 
-    def test_existing_layouts_and_legacy_keys_use_sarif_only(self):
-        for filename, rule_id, source, expected in (
-            ("java-S100.sarif", "java:S100", "src/A.java", ("java", "S100")),
-            ("python-S100.sarif", "python:S100", "src/a.py", ("python", "S100")),
-            ("pythonenterprise-S7471.sarif", "pythonenterprise:S7471", "a.py", ("pythonenterprise", "S7471")),
-            ("python-LineLength.sarif", "python:LineLength", "a.py", ("python", "LineLength")),
-            ("misleading-S9999.sarif", "python:python-ParsingError", "a.py", ("python", "python-ParsingError")),
-            ("unrelated.sarif", "LineLength", "a.py", ("python", "LineLength")),
+    def test_qualified_rule_ids_give_repository_and_rule_key(self):
+        for rule_id, expected in (
+            ("java:S100", ("java", "S100")),
+            ("pythonenterprise:S7471", ("pythonenterprise", "S7471")),
+            ("python:python-ParsingError", ("python", "python-ParsingError")),
+            ("LineLength", ("", "LineLength")),
         ):
             with self.subTest(rule_id=rule_id):
-                rule, = build_diffs(filename, after=sarif(rule_id, source))
-                actual = (rule.repo, rule.rule_key)
-                self.assertEqual(actual, expected)
+                rule, = build_diffs("misleading-S9999.sarif", after=sarif(rule_id, "a.py"))
+                self.assertEqual((rule.repo, rule.rule_key), expected)
+        self.assertIn("<b>S100</b> (<code>java</code>) on", core.format_comment(build_diffs(after=sarif("java:S100"))))
 
-    def test_empty_added_deleted_reports_get_identity_from_populated_side(self):
+    def test_empty_added_deleted_reports_get_rule_from_populated_side(self):
         empty = '{"runs": [{"results": []}]}'
         for before, after in ((None, sarif()), (sarif(), None), (empty, sarif()), (sarif(), empty)):
             with self.subTest(before=before, after=after):
@@ -86,125 +85,87 @@ class SarifIdentityTests(unittest.TestCase):
         self.assertEqual(build_diffs(before=empty, after=empty), [])
         self.assertEqual(build_diffs(after=empty), [])
 
-    def test_missing_or_invalid_rule_ids_are_not_recovered_from_filename(self):
-        for value in (None, "", 1, " S1125", "S1125 "):
-            content = sarif(value)
-            with self.subTest(value=value), self.assertRaisesRegex(ValueError, "ruleId"):
-                build_diffs(after=content)
-
+    def test_results_without_rule_id_are_skipped_with_a_warning(self):
         document = json.loads(sarif())
-        del document["runs"][0]["results"][0]["ruleId"]
-        content = json.dumps(document)
-        parsed = parse_sarif_report(content, "report.sarif", "head")
-        self.assertEqual(parsed.rule_ids, set())
-        self.assertEqual(len(parsed), 1)
-        with self.assertLogs(level="WARNING") as logs:
-            self.assertEqual(build_diffs(after=content), [])
-        self.assertIn("Inconsistent or missing SARIF ruleId", logs.output[0])
-
-        # One result without an ID does not prevent valid results in the same report being used.
-        document = json.loads(sarif())
-        missing_id_result = json.loads(sarif("S9999"))["runs"][0]["results"][0]
+        missing_id_result = json.loads(sarif(source="src/Other.cs"))["runs"][0]["results"][0]
         del missing_id_result["ruleId"]
         document["runs"][0]["results"].append(missing_id_result)
-        rule, = build_diffs(after=json.dumps(document))
+        with self.assertLogs(level="WARNING") as logs:
+            rule, = build_diffs(after=json.dumps(document))
+        self.assertIn("skipped 1 results without ruleId", logs.output[0])
         self.assertEqual(rule.rule_key, "S1125")
-        self.assertEqual(len(rule.file_diffs[0].added_locations), 1)
+        self.assertEqual([diff.file_path for diff in rule.file_diffs], ["src/Example.cs"])
 
-    def test_mixed_rule_ids_and_changed_identity_are_skipped(self):
-        document = json.loads(sarif())
-        document["runs"].extend(json.loads(sarif("S9999"))["runs"])
-        for before, after in ((None, json.dumps(document)), (sarif(), sarif("S9999", message="changed")),
-                              (None, sarif("java:")), (None, sarif(":S1125"))):
-            with self.subTest(before=before), self.assertLogs(level="WARNING"):
-                self.assertEqual(build_diffs(before=before, after=after), [])
+    def test_malformed_rule_ids_are_rejected(self):
+        for value in (None, "", 1, " S1125", "S1125 "):
+            with self.subTest(value=value), self.assertRaisesRegex(ValueError, "ruleId"):
+                build_diffs(after=sarif(value))
 
     def test_invalid_rule_keys_are_skipped_with_a_warning(self):
-        for rule_id in ("S 1125", "S1125/Bad", "python:bad+key"):
+        for rule_id in ("S 1125", "S1125/Bad", "python:bad+key", "java:", "a:b:S100"):
             with self.subTest(rule_id=rule_id), self.assertLogs(level="WARNING") as logs:
                 self.assertEqual(build_diffs(after=sarif(rule_id)), [])
             self.assertIn("Invalid SARIF ruleId", logs.output[0])
 
-    def test_inconsistent_report_identity_does_not_stop_other_ruling_diffs(self):
-        bad_path = "private/its/ruling/src/test/resources/expected/Akka.NET/bad.sarif"
-        good_path = "private/its/ruling/src/test/resources/expected/Akka.NET/good.sarif"
-        inconsistent = json.loads(sarif())
-        inconsistent["runs"].extend(json.loads(sarif("S9999"))["runs"])
-        reports = {
-            (bad_path, "base"): None,
-            (bad_path, "head"): parse_sarif_report(json.dumps(inconsistent), bad_path, "head"),
-            (good_path, "base"): None,
-            (good_path, "head"): parse_sarif_report(sarif(), good_path, "head"),
-        }
-        action_io = GitHubActionIO()
-        with patch.object(
-            action_io, "load_sarif_at_ref", side_effect=lambda path, ref: reports[(path, ref)]
-        ), patch("ruling_diff_core_lib.snippet_generation.Path.read_text", return_value="source"):
-            with self.assertLogs(level="WARNING") as logs:
-                diffs = core.build_rule_diffs([bad_path, good_path], "base", "head", action_io)
-        self.assertIn("Inconsistent or missing SARIF ruleId", logs.output[0])
-        self.assertEqual([diff.rule_key for diff in diffs], ["S1125"])
+    def test_each_rule_id_gets_its_own_section(self):
+        rules = build_diffs(after=sarif_with(sarif(), sarif("S9999", "src/Other.cs")))
+        self.assertEqual([(rule.rule_key, rule.file_diffs[0].file_path) for rule in rules],
+                         [("S1125", "src/Example.cs"), ("S9999", "src/Other.cs")])
 
-    def test_metadata_language_uses_all_results_not_just_rendered_examples(self):
-        document = json.loads(sarif())
-        document["runs"].extend(json.loads(sarif(source="src/Example.vb"))["runs"])
-        rule, = build_diffs(after=json.dumps(document))
-        self.assertEqual(rule.repo, "unknown")
+        removed, added = sorted(build_diffs(before=sarif(), after=sarif("csharpsquid:S1125")),
+                                key=lambda rule: rule.repo)
+        self.assertEqual((removed.repo, len(removed.file_diffs[0].removed_locations)), ("", 1))
+        self.assertEqual((added.repo, len(added.file_diffs[0].added_locations)), ("csharpsquid", 1))
+
+        unchanged_and_changed = build_diffs(
+            before=sarif_with(sarif(), sarif("S9999")), after=sarif_with(sarif(), sarif("S9999", message="changed")),
+        )
+        self.assertEqual([rule.rule_key for rule in unchanged_and_changed], ["S9999"])
+
+    def test_invalid_rule_key_does_not_stop_other_ruling_diffs(self):
+        rules = build_diffs(after=sarif_with(sarif("S1125/Bad"), sarif()))
+        self.assertEqual([rule.rule_key for rule in rules], ["S1125"])
+
+    def test_enhancer_receives_every_specification_of_the_rule_key(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             write_metadata(root, "CSH", "csharp")
             write_metadata(root, "VBNET", "vbnet")
-            with self.assertRaisesRegex(ValueError, "Ambiguous metadata"):
+            for rule_id in ("S1125", "csharpsquid:S1125", "vbnet:S1125"):
+                with self.subTest(rule_id=rule_id):
+                    rule, = build_diffs(after=sarif(rule_id))
+                    inputs, = prepare_inputs(core.format_comment([rule]), root)
+                    self.assertEqual(inputs["repository"], rule.repo)
+                    self.assertEqual([metadata["json"]["title"] for metadata in inputs["metadata"]], ["CSH", "VBNET"])
+            (root / "vbnet/rules/S1125.html").unlink()
+            rule, = build_diffs(after=sarif())
+            inputs, = prepare_inputs(core.format_comment([rule]), root)
+            self.assertEqual([metadata["json"]["title"] for metadata in inputs["metadata"]], ["CSH"])
+            (root / "csharp/rules/S1125.html").unlink()
+            with self.assertRaisesRegex(ValueError, "No HTML/JSON metadata pair"):
                 prepare_inputs(core.format_comment([rule]), root)
 
-    def test_language_qualified_id_does_not_depend_on_source_or_report_names(self):
+    def test_enhancement_failure_keeps_the_plain_diff(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            write_metadata(root, "CSH", "first")
-            write_metadata(root, "VBNET", "second")
-            for repository, expected in (("csharpsquid", "CSH"), ("vbnet", "VBNET")):
-                rule, = build_diffs("misleading-java-S9999.sarif", after=sarif(f"{repository}:S1125", "src/file"))
-                inputs, = prepare_inputs(core.format_comment([rule]), root)
-                self.assertEqual(inputs["metadata"]["json"]["title"], expected)
-
-    def test_dotnet_end_to_end_enhancement_and_plain_diff_fallback(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            write_metadata(root, "CSH", "first")
-            write_metadata(root, "VBNET", "second")
-            for source, expected in (("src/A.cs", "CSH"), ("src/A.vb", "VBNET")):
-                with self.subTest(source=source):
-                    diffs = build_diffs(after=sarif(source=source))
-                    plain = core.format_comment(diffs)
-                    prediction = Mock(return_value={
-                        "opinion": "negative", "confidence": "low", "summary": f"{expected} review",
-                        "selected_examples": [{"example_id": "E1", "classification": "added_false_positive",
-                                               "rationale": "The example is compliant."}],
-                    })
-                    with patch.dict(cli.os.environ, {"DSPY_MODEL": "test-model"}), patch.object(
-                        cli, "has_api_key", return_value=True
-                    ), patch.object(cli.Path, "cwd", return_value=root), patch.object(
-                        enhance, "model_connection", return_value=("test-model", {})
-                    ), patch.object(enhance, "create_predictor", return_value=prediction):
-                        enhanced = cli.add_enhancer_review(plain, diffs)
-                        self.assertIn(f"{expected} review", enhanced)
-                        self.assertEqual(prediction.call_args.kwargs["rule_metadata"]["title"], expected)
-                        self.assertEqual(prediction.call_args.kwargs["rule_key"], "S1125")
-                        (root / ("first" if expected == "CSH" else "second") / "rules/S1125.html").unlink()
-                        with self.assertLogs(level="WARNING"):
-                            self.assertEqual(cli.add_enhancer_review(plain, diffs), plain)
-                        # Restore the pair so the next language can exercise both configurations.
-                        (root / ("first" if expected == "CSH" else "second") / "rules/S1125.html").write_text("rule", encoding="utf-8")
-
-    def test_no_snippets_still_selects_language_from_full_report(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            write_metadata(root, "CSH", "first")
-            write_metadata(root, "VBNET", "second")
-            for source, expected in (("a.cs", "CSH"), ("a.vb", "VBNET")):
-                rule, = build_diffs(after=sarif(source=source))
-                inputs, = prepare_inputs(core.format_comment([replace(rule, snippets=[])]), root)
-                self.assertEqual(inputs["metadata"]["json"]["title"], expected)
+            write_metadata(root, "CSH", "csharp")
+            diffs = build_diffs(after=sarif())
+            plain = core.format_comment(diffs)
+            prediction = Mock(return_value={
+                "opinion": "negative", "confidence": "low", "summary": "CSH review",
+                "selected_examples": [{"example_id": "E1", "classification": "added_false_positive",
+                                       "rationale": "The example is compliant."}],
+            })
+            with patch.dict(cli.os.environ, {"DSPY_MODEL": "test-model"}), patch.object(
+                cli, "has_api_key", return_value=True
+            ), patch.object(cli.Path, "cwd", return_value=root), patch.object(
+                enhance, "model_connection", return_value=("test-model", {})
+            ), patch.object(enhance, "create_predictor", return_value=prediction):
+                self.assertIn("CSH review", cli.add_enhancer_review(plain, diffs))
+                self.assertEqual(prediction.call_args.kwargs["rule_key"], "S1125")
+                (root / "csharp/rules/S1125.html").unlink()
+                with self.assertLogs(level="WARNING"):
+                    self.assertEqual(cli.add_enhancer_review(plain, diffs), plain)
 
     def test_real_git_diff_to_enhanced_comment_for_both_dotnet_languages(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -236,7 +197,7 @@ class SarifIdentityTests(unittest.TestCase):
             git("commit", "-m", "head")
             predictor = Mock(side_effect=lambda **change: {
                 "opinion": "negative", "confidence": "low",
-                "summary": f"{change['rule_metadata']['title']} review",
+                "summary": "+".join(spec["metadata"]["title"] for spec in change["rule_specifications"]) + " review",
                 "selected_examples": [{"example_id": "E1", "classification": "added_false_positive",
                                        "rationale": "The example is compliant."}],
             })
@@ -251,24 +212,12 @@ class SarifIdentityTests(unittest.TestCase):
                     comment = cli.generate_comment("HEAD~1", "HEAD", sources_root="sources")
             finally:
                 os.chdir(previous_directory)
-            self.assertIn("CSH review", comment)
-            self.assertIn("VBNET review", comment)
-            self.assertIn("Samples (Example-cs-net9.0)", comment)
-            self.assertIn("Samples (Example-vb-net9.0)", comment)
+            self.assertIn("CSH+VBNET review", comment)
+            self.assertIn("### S1125\n**Projects:** Samples ·", comment)
             self.assertIn("example source", comment)
-            self.assertEqual(predictor.call_count, 2)
+            # Both files report the same rule key, which the enhancer reviews once.
+            self.assertEqual(predictor.call_count, 1)
 
-    def test_same_language_duplicates_remain_ambiguous_and_wrong_language_is_missing(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            write_metadata(root, "CSH", "first")
-            write_metadata(root, "CSH", "second")
-            csharp_comment = core.format_comment(build_diffs(after=sarif()))
-            vb_comment = core.format_comment(build_diffs(after=sarif(source="a.vb")))
-            with self.assertRaisesRegex(ValueError, "Ambiguous metadata"):
-                prepare_inputs(csharp_comment, root)
-            with self.assertRaisesRegex(ValueError, "No HTML/JSON metadata pair"):
-                prepare_inputs(vb_comment, root)
 
 
 if __name__ == "__main__":

@@ -86,8 +86,9 @@ def format_rule_section(rule_diff: RuleDiff) -> str:
 def format_rule_summary(rule_diff: RuleDiff) -> str:
     removed = sum(len(diff.removed_locations) for diff in rule_diff.file_diffs)
     added = sum(len(diff.added_locations) for diff in rule_diff.file_diffs)
+    repository = f" (<code>{escape(rule_diff.repo)}</code>)" if rule_diff.repo else ""
     summary_parts = [
-        f"<b>{escape(rule_diff.rule_key)}</b> (<code>{escape(rule_diff.repo)}</code>) on <b>{escape(rule_diff.project)}</b>",
+        f"<b>{escape(rule_diff.rule_key)}</b>{repository} on <b>{escape(rule_diff.project)}</b>",
         f"{removed} issues removed, {added} issues added",
     ]
     if rule_diff.is_new_file:

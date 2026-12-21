@@ -84,31 +84,23 @@ expectations across revisions; it does not read generated actual files.
 
 ### Report Comparison
 
-Each project has one expectation file per rule. Java and Python commonly use
-`<project-key>/<repo>-<rule>.sarif`. .NET uses names such as
-`Akka.NET/S1125-Akka-netstandard2.0.sarif`.
+Each project directory contains SARIF expectation files. Their names are not
+interpreted.
 
-Rule identity comes from the SARIF results' `ruleId`, never the report name.
-Qualified IDs such as `java:S100` supply the repository and rule key. Bare IDs
-such as .NET's `S1125` supply the rule key; source locations in the full report
-identify the language when their extensions agree. C# uses `csharpsquid` and VB
-uses `vbnet`. An unresolved language is displayed as `unknown`. .NET project
-and framework names remain visible as report labels. These labels do not select
-rule metadata or change source resolution.
-
-Every result must have a non-empty `ruleId`. Different rule keys or conflicting
-qualified repositories in one report or across its revisions produce an error.
-An empty report uses the populated revision's identity. Two empty reports have
-no finding changes and need no rule identity. Legacy rule keys are preserved.
+Each SARIF result (an entry of `runs[].results[]`) belongs to the rule named by
+its `ruleId`. A qualified ID such as `java:S100` gives the repository (`java`)
+and the rule key (`S100`). An unqualified ID such as .NET's `S1125` gives only
+the rule key. The comment has one section per project, file and `ruleId` whose
+findings changed between the base and head commits of the PR. Results without a
+`ruleId` are skipped with a warning.
 
 Findings are read from
-`runs[].results[].locations[].physicalLocation`. Within a rule report, findings
+`runs[].results[].locations[].physicalLocation`. Within a rule section, findings
 are compared by `artifactLocation.uri` (the source filename/component key) and
 `region.startLine`, `startColumn`, `endLine`, `endColumn`, and the result's
 `message.text`, as emitted by LITS.
 Missing messages use an empty string. Messages are compared exactly, including
-whitespace and case. Rule IDs identify the rule section; other metadata does not participate in
-finding comparison.
+whitespace and case. Other result metadata does not participate in comparison.
 Findings are compared as
 sets, so duplicate occurrences and result ordering do not affect comparison.
 
@@ -121,8 +113,8 @@ The parser follows the location information emitted by LITS:
 
 An omitted `endLine` defaults to `startLine`, matching LITS. Missing columns use
 integer `0` internally; all `IssueLocation` coordinates remain non-nullable.
-Explicit coordinates must be positive integers. Character/byte offsets,
-lengths do not affect finding comparison.
+Explicit coordinates must be positive integers. Character/byte offsets
+and lengths do not affect comparison.
 
 Invalid locations produce an error identifying the report and revision. Changes
 to any comparison field appear as removed and added findings. Comments include
