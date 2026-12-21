@@ -71,7 +71,7 @@ class SarifIdentityTests(unittest.TestCase):
         ):
             with self.subTest(rule_id=rule_id):
                 rule, = build_diffs("misleading-S9999.sarif", after=sarif(rule_id, "a.py"))
-                self.assertEqual((rule.repo, rule.rule_key), expected)
+                self.assertEqual(expected, (rule.repo, rule.rule_key))
         self.assertIn("<b>S100</b> (<code>java</code>) on", core.format_comment(build_diffs(after=sarif("java:S100"))))
 
     def test_empty_added_deleted_reports_get_rule_from_populated_side(self):
