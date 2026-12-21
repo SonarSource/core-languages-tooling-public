@@ -18,6 +18,7 @@ from ruling_diff_io import (
     get_changed_ruling_files,
     post_or_update_comment,
     PVF_REQUEST,
+    PvfBuild,
 )
 
 REVIEW_TIME_SURVEY = """----
@@ -51,12 +52,25 @@ def parse_project_encodings(value: str) -> dict[str, str]:
         ) from error
 
 
+def parse_pvf_wait_seconds(value: str) -> int:
+    try:
+        seconds = int(value)
+    except ValueError as error:
+        raise argparse.ArgumentTypeError("PVF wait must be an integer from 0 to 600") from error
+    if not 0 <= seconds <= 600:
+        raise argparse.ArgumentTypeError("PVF wait must be an integer from 0 to 600")
+    return seconds
+
+
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description="Generate a ruling diff comment and post it or preview it locally"
     )
     parser.add_argument("--trigger-pvf", choices=("true", "false"), default="false",
                         help="Request PVF for ruling changes (only for onboarded repositories)")
+    parser.add_argument("--pvf-build-workflow", default="build.yml")
+    parser.add_argument("--pvf-executable-artifact", default="")
+    parser.add_argument("--pvf-wait-seconds", type=parse_pvf_wait_seconds, default=120)
     parser.add_argument("--pr-number")
     parser.add_argument("--repository")
     preview = parser.add_mutually_exclusive_group()
@@ -197,9 +211,15 @@ def main(argv: list[str] | None = None) -> None:
     elif output_file is not None:
         write_output_file(output_file, comment)
     elif comment:
+        pvf_options = {}
+        if args.trigger_pvf == "true":
+            pvf_options["pvf_build"] = PvfBuild(
+                args.head_sha, args.pvf_build_workflow,
+                args.pvf_executable_artifact, args.pvf_wait_seconds,
+            )
         post_or_update_comment(
             args.pr_number, args.repository, comment,
-            trigger_pvf=args.trigger_pvf == "true",
+            trigger_pvf=args.trigger_pvf == "true", **pvf_options,
         )
 
 

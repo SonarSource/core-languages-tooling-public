@@ -3,6 +3,18 @@ description: 'Commits ruling artifact updates directly to the triggering PR bran
 author: 'SonarSource'
 
 inputs:
+  pvf-build-workflow:
+    description: 'Build workflow used by pvf-trigger to resolve the current PR head candidate'
+    required: false
+    default: 'build.yml'
+  pvf-executable-artifact:
+    description: 'Executable artifact used by pvf-trigger; empty uses candidate-version'
+    required: false
+    default: ''
+  pvf-wait-seconds:
+    description: 'Maximum wait for the current head candidate before deferring PVF (0 to 600 seconds)'
+    required: false
+    default: '120'
   github-token:
     description: 'Token for posting the diff comment; use an App token or PAT to trigger PVF workflows'
     required: false
@@ -129,5 +141,8 @@ runs:
         sources-root: ${{ steps.ruling-paths.outputs.sources-root }}
         project-encodings: ${{ inputs.project-encodings }}
         trigger-pvf: ${{ inputs.trigger-pvf }}
+        pvf-build-workflow: ${{ inputs.pvf-build-workflow }}
+        pvf-executable-artifact: ${{ inputs.pvf-executable-artifact }}
+        pvf-wait-seconds: ${{ inputs.pvf-wait-seconds }}
       env:
         GH_TOKEN: ${{ inputs.github-token }}

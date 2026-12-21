@@ -346,3 +346,37 @@ Supply an appropriately scoped GitHub App token or PAT through `GH_TOKEN` to
 trigger comment workflows. The built-in `GITHUB_TOKEN` cannot trigger them.
 Preview modes accept `--trigger-pvf true` and show the proposed request without
 reading PR comments or posting to GitHub. Preview output cannot detect duplicates.
+
+### Wait for the current head's build candidate
+
+The automatic request waits for the exact compared PR head to have a usable
+PVF candidate. This matters after `ruling-update-and-notify` pushes a new ruling
+commit: the previous head's build is not a candidate for that new head.
+
+| Input | Default | Meaning |
+|-------|---------|---------|
+| `pvf-build-workflow` | `build.yml` | The same workflow configured as `build-workflow` in `pvf-trigger` |
+| `pvf-executable-artifact` | Empty | The same executable artifact configured in `pvf-trigger`; empty uses `candidate-version` |
+| `pvf-wait-seconds` | `120` | Maximum polling wait, from `0` to `600` seconds |
+
+The comment token needs Actions read access to inspect and download candidate
+artifacts. The action checks pull-request runs for the exact head SHA, ignores
+expired artifacts, and requires nonempty `candidate-version.txt` content for the
+version model. It rechecks the PR head before adding the command.
+
+The candidate artifact must be uploaded independently of this waiting job.
+Do not enable a wait when the candidate upload depends on this job finishing.
+A caller's concurrency cancellation can also interrupt the wait. Configure the
+workflow so that the comment job can complete when a ruling commit starts a new
+build. The action does not dispatch builds or guarantee a later automatic retry.
+
+If the wait expires or the PR head changes, the diff comment says `PVF pending`
+and contains neither a new command nor a new request marker. After the build
+artifact is available, rerun `ruling-diff-comment` with the current head SHA,
+`trigger-pvf: 'true'`, the matching build settings, and the original base SHA
+that includes the ruling changes. Rerun the diff action directly: the update
+action's loop guard can skip an already generated ruling commit.
+
+The equivalent CLI options are `--pvf-build-workflow`,
+`--pvf-executable-artifact`, and `--pvf-wait-seconds`. Preview modes display the
+proposed command without waiting or checking artifact availability.
