@@ -1,7 +1,6 @@
 """Regressions for rules taken from SARIF ruleId and multi-language analyzer metadata."""
 import json
 import os
-import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -169,7 +168,7 @@ class SarifIdentityTests(unittest.TestCase):
                 with self.assertLogs(level="WARNING"):
                     self.assertEqual(cli.add_enhancer_review(plain, diffs), plain)
 
-    def test_real_git_diff_to_enhanced_comment_for_both_dotnet_languages(self):
+    def test_revision_fixture_to_enhanced_comment_for_both_dotnet_languages(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             write_metadata(root, "CSH", "first")
@@ -178,25 +177,16 @@ class SarifIdentityTests(unittest.TestCase):
             expected.mkdir(parents=True)
             sources = root / "sources/Samples"
             sources.mkdir(parents=True)
+            reports = {}
+            changed_paths = []
             for language in ("cs", "vb"):
                 (sources / f"Example.{language}").write_text("example source", encoding="utf-8")
-                (expected / f"S1125-Example-{language}-net9.0.sarif").write_text('{"runs": []}', encoding="utf-8")
-
-            def git(*arguments):
-                subprocess.run([
-                    "git", "-c", "user.name=Test", "-c", "user.email=test@example.test",
-                    "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null", *arguments,
-                ], cwd=root, check=True, capture_output=True, text=True)
-
-            git("init")
-            git("add", ".")
-            git("commit", "-m", "base")
-            for language in ("cs", "vb"):
-                (expected / f"S1125-Example-{language}-net9.0.sarif").write_text(
-                    sarif(source=f"Example.{language}"), encoding="utf-8",
+                path = str((expected / f"S1125-Example-{language}-net9.0.sarif").relative_to(root))
+                changed_paths.append(path)
+                reports[path, "HEAD~1"] = parse_sarif_report('{"runs": []}', path, "HEAD~1")
+                reports[path, "HEAD"] = parse_sarif_report(
+                    sarif(source=f"Example.{language}"), path, "HEAD"
                 )
-            git("add", ".")
-            git("commit", "-m", "head")
             predictor = Mock(side_effect=lambda **change: {
                 "opinion": "negative", "confidence": "low",
                 "summary": "+".join(spec["metadata"]["title"] for spec in change["rule_specifications"]) + " review",
@@ -206,7 +196,9 @@ class SarifIdentityTests(unittest.TestCase):
             previous_directory = Path.cwd()
             try:
                 os.chdir(root)
-                with patch.dict(cli.os.environ, {"DSPY_MODEL": "test-model"}), patch.object(
+                with patch.object(cli, "get_changed_ruling_files", return_value=changed_paths), patch(
+                    "ruling_diff_io.load_sarif_at_ref", side_effect=lambda path, ref: reports[path, ref]
+                ), patch.dict(cli.os.environ, {"DSPY_MODEL": "test-model"}), patch.object(
                     cli, "has_api_key", return_value=True
                 ), patch.object(enhance, "model_connection", return_value=("test-model", {})), patch.object(
                     enhance, "create_predictor", return_value=predictor

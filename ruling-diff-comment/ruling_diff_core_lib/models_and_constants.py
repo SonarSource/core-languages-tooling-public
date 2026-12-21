@@ -32,7 +32,12 @@ FindingsByFile = dict[str, list[IssueLocation]]
 
 
 class SarifReport(FindingsByFile):
-    """Finding locations of all results, also grouped by the results' SARIF ruleId."""
+    """A report's findings in two views: all by file, and each ruleId by file.
+
+    The inherited mapping supports location comparisons across all results.
+    ``by_rule_id`` lets ruling comments compare each rule independently.
+    Both views contain the same parsed findings; empty reports have neither.
+    """
 
     def __init__(self, *args, by_rule_id: dict[str, FindingsByFile] | None = None, **kwargs):
         super().__init__(*args, **kwargs)

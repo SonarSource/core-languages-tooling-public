@@ -36,9 +36,12 @@ def parse_ruling_relative_path(relative_path: str) -> tuple[str, str]:
 
 
 def split_rule_id(rule_id: str) -> tuple[str, str]:
-    """Split a SARIF ruleId such as "java:S100" into repository and rule key.
+    """Return (repository, rule key) from a SARIF result's ruleId.
 
-    The repository is empty for unqualified IDs such as .NET's "S1125".
+    Accept ``<repository>:<rule key>`` (for example, ``java:S100``) or an
+    unqualified rule key (for example, ``S1125``), which returns an empty
+    repository. Each part may contain only ASCII letters, digits, ``_``,
+    ``.`` and ``-``; an invalid or empty rule key raises ValueError.
     """
     repository, _, rule_key = rule_id.rpartition(":")
     if not re.fullmatch(r"[A-Za-z0-9_.-]+", rule_key) or not re.fullmatch(r"[A-Za-z0-9_.-]*", repository):
