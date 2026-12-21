@@ -39,7 +39,7 @@ def format_comment_header(rule_diffs: list[RuleDiff]) -> str:
             COMMENT_MARKER,
             "## Ruling Diff Summary",
             "",
-            f"Detected changes in {len(rule_diffs)} rule files: {removed} issues removed, {added} issues added.",
+            f"Detected changes in {len(rule_diffs)} rule sections: {removed} issues removed, {added} issues added.",
             "",
         ]
     )

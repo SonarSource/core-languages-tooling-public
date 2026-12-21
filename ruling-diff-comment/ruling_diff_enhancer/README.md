@@ -14,8 +14,13 @@ analyzer repository.
 
 The rule key comes from the SARIF `ruleId`. When several Sonarpedia
 configurations define the same rule key, for instance for C# and VB.NET, all
-their specifications are given to the model, which uses the one matching the
-examples. The shared action keeps the plain diff if enhancement fails.
+their specifications are given to the model in `rule_specifications`. Each
+entry contains the HTML, JSON metadata, and repository-relative Sonarpedia,
+HTML and JSON paths that identify its source. No variant is selected or
+rejected because several configurations define the rule key. The model uses
+the specifications relevant to the examples. This requires no language mapping
+or new action input. The shared action keeps the plain diff if enhancement
+fails.
 
 ## Model Connection
 

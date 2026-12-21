@@ -80,7 +80,8 @@ private/its-enterprise/ruling/src/test/resources/expected/<project-key>/
 
 Generated actual results live under `target/actual/<project-key>/` (Maven) or
 `build/actual/<project-key>/` (Gradle). This action compares committed
-expectations across revisions; it does not read generated actual files.
+expectations at the `base-sha` and `head-sha` commits; it does not read generated
+actual files.
 
 ### Report Comparison
 
@@ -90,9 +91,12 @@ interpreted.
 Each SARIF result (an entry of `runs[].results[]`) belongs to the rule named by
 its `ruleId`. A qualified ID such as `java:S100` gives the repository (`java`)
 and the rule key (`S100`). An unqualified ID such as .NET's `S1125` gives only
-the rule key. The comment has one section per project, file and `ruleId` whose
-findings changed between the base and head commits of the PR. Results without a
-`ruleId` are skipped with a warning.
+the rule key; its repository remains empty. A SARIF expectation file can contain
+several rule IDs. The plain diff has one section per project, SARIF expectation
+file and `ruleId` whose findings changed between the `base-sha` and `head-sha`
+commits. If a finding's `ruleId` changes, it is removed from the old rule's
+section and added to the new rule's section. Results without a `ruleId` are
+skipped with a warning.
 
 Findings are read from
 `runs[].results[].locations[].physicalLocation`. Within a rule section, findings
@@ -116,10 +120,11 @@ integer `0` internally; all `IssueLocation` coordinates remain non-nullable.
 Explicit coordinates must be positive integers. Character/byte offsets
 and lengths do not affect comparison.
 
-Invalid locations produce an error identifying the report and revision. Changes
-to any comparison field appear as removed and added findings. Comments include
-range coordinates and issue messages, using base sources for removals and head
-sources for additions. All findings are compared; a mismatch does not stop the diff.
+Invalid locations produce an error identifying the SARIF expectation file and
+commit. Changes to any comparison field appear as removed and added findings.
+Removed findings come from the `base-sha` report; added findings come from the
+`head-sha` report. Comments show their range coordinates and messages. Source
+snippets for both use the current checkout, as described below.
 
 ### Source File Resolution
 
@@ -132,9 +137,9 @@ Override with the `sources-root` input parameter (or CLI option) for different
 analyzers.
 
 Snippets for both added and removed issues use source files from the current
-checkout, not from the base or head revision. Only the ruling report comparison
-is revision-based. Initialize the required source submodules in the calling
-workflow; the action does not fetch source content. Missing files produce a
+checkout, rather than retrieving source files from the `base-sha` or `head-sha`
+commits. Only the SARIF expectation files are compared between those commits.
+Initialize the required source submodules in the calling workflow; the action does not fetch source content. Missing files produce a
 placeholder snippet.
 
 When a finding has column coordinates, the snippet underlines its range with

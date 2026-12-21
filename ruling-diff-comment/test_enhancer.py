@@ -325,6 +325,9 @@ class PredictorTests(unittest.TestCase):
         self.assertEqual(predictor.call_args.kwargs["rule_key"], "S9191")
         specification, = predictor.call_args.kwargs["rule_specifications"]
         self.assertEqual(specification["metadata"]["sqKey"], "S9191")
+        self.assertEqual(specification["sonarpedia_path"], "sonarpedia.json")
+        self.assertEqual(specification["html_path"], "rules/S9191.html")
+        self.assertEqual(specification["json_path"], "rules/S9191.json")
         self.assertIn("unsafe", specification["html"])
         self.assertEqual(predictor.call_args.kwargs["change_counts"], {"added": 1, "removed": 1})
         self.assertEqual(predictor.call_args.kwargs["max_examples"], 2)

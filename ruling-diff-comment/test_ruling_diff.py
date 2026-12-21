@@ -630,7 +630,7 @@ class FormattingTest(unittest.TestCase):
             ),
         ]
         comment = core.format_comment(rule_diffs)
-        self.assertIn("Detected changes in 2 rule files", comment)
+        self.assertIn("Detected changes in 2 rule sections", comment)
         self.assertIn("S107", comment)
         self.assertIn("S3699", comment)
 

@@ -28,8 +28,10 @@ REVIEW_INSTRUCTIONS = """Review a static-analysis rule change against its specif
     identifies its language or rule repository. rule_specifications lists the
     local rule specifications (html and json metadata) defining rule_key; when
     there are several, for instance one per language, use the one matching the
-    language of the examples. change_counts gives total added and removed findings, which
-    can exceed the visible examples. examples contains only snippets visible in
+    language of the examples. Each specification includes repository-relative
+    sonarpedia_path, html_path and json_path values identifying its local sources.
+    change_counts gives total added and removed findings, which can exceed the
+    visible examples. examples contains only snippets visible in
     the diff comment. max_examples is the selection upper bound (at most three;
     prefer one unless cases materially differ).
 
@@ -117,7 +119,14 @@ def _review_change(change: dict, predictor, max_examples: int) -> dict:
             rule_key=change["rule_key"],
             repository=change["repository"],
             rule_specifications=[
-                {"html": metadata["html"], "metadata": metadata["json"]} for metadata in change["metadata"]
+                {
+                    "sonarpedia_path": metadata["sonarpedia_path"],
+                    "html_path": metadata["html_path"],
+                    "json_path": metadata["json_path"],
+                    "html": metadata["html"],
+                    "metadata": metadata["json"],
+                }
+                for metadata in change["metadata"]
             ],
             change_counts={"added": change["added_count"], "removed": change["removed_count"]},
             examples=change["examples"],

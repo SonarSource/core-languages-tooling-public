@@ -124,6 +124,27 @@ class SarifIdentityTests(unittest.TestCase):
         )
         self.assertEqual([rule.rule_key for rule in unchanged_and_changed], ["S9999"])
 
+    def test_different_rules_at_the_same_location_in_one_run_stay_separate(self):
+        document = json.loads(sarif())
+        document["runs"][0]["results"].extend(json.loads(sarif("S9999"))["runs"][0]["results"])
+        rules = build_diffs(after=json.dumps(document))
+        self.assertEqual([rule.rule_key for rule in rules], ["S1125", "S9999"])
+        self.assertEqual([len(rule.file_diffs[0].added_locations) for rule in rules], [1, 1])
+        comment = core.format_comment(rules)
+        self.assertIn("Detected changes in 2 rule sections", comment)
+        self.assertIn("<b>S1125</b> on <b>Akka.NET</b>", comment)
+        self.assertIn("<b>S9999</b> on <b>Akka.NET</b>", comment)
+
+    def test_rule_key_change_between_base_and_head_is_a_removal_and_addition(self):
+        removed, added = build_diffs(before=sarif(), after=sarif("S9999"))
+        self.assertEqual((removed.rule_key, added.rule_key), ("S1125", "S9999"))
+        self.assertEqual(len(removed.file_diffs[0].removed_locations), 1)
+        self.assertEqual(removed.file_diffs[0].added_locations, [])
+        self.assertEqual(len(added.file_diffs[0].added_locations), 1)
+        self.assertEqual(added.file_diffs[0].removed_locations, [])
+        self.assertFalse(removed.is_deleted_file)
+        self.assertFalse(added.is_new_file)
+
     def test_invalid_rule_key_does_not_stop_other_ruling_diffs(self):
         rules = build_diffs(after=sarif_with(sarif("S1125/Bad"), sarif()))
         self.assertEqual([rule.rule_key for rule in rules], ["S1125"])
@@ -212,11 +233,26 @@ class SarifIdentityTests(unittest.TestCase):
                     enhance, "create_predictor", return_value=predictor
                 ):
                     comment = cli.generate_comment("HEAD~1", "HEAD", sources_root="sources")
+                    specifications = predictor.call_args.kwargs["rule_specifications"]
+                    self.assertEqual([spec["sonarpedia_path"] for spec in specifications],
+                                     ["first/sonarpedia.json", "second/sonarpedia.json"])
+                    self.assertEqual([spec["html_path"] for spec in specifications],
+                                     ["first/rules/S1125.html", "second/rules/S1125.html"])
+                    self.assertEqual([spec["json_path"] for spec in specifications],
+                                     ["first/rules/S1125.json", "second/rules/S1125.json"])
+                    for folder in ("first", "second"):
+                        (root / folder / "rules/S1125.html").unlink()
+                    with self.assertLogs(level="WARNING"):
+                        fallback = cli.generate_comment("HEAD~1", "HEAD", sources_root="sources")
             finally:
                 os.chdir(previous_directory)
             self.assertIn("CSH+VBNET review", comment)
             self.assertIn("### S1125\n**Projects:** Samples ·", comment)
             self.assertIn("example source", comment)
+            self.assertIn("## Ruling Diff Summary", fallback)
+            self.assertNotIn("CSH+VBNET review", fallback)
+            self.assertIn("<b>S1125</b> on <b>Samples</b>", fallback)
+            self.assertIn("example source", fallback)
             # Both files report the same rule key, which the enhancer reviews once.
             self.assertEqual(predictor.call_count, 1)
 
