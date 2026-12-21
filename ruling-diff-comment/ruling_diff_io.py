@@ -4,10 +4,7 @@ import json
 import logging
 import re
 import subprocess
-from dataclasses import dataclass
 from pathlib import Path
-from tempfile import TemporaryDirectory
-from time import monotonic, sleep
 
 from ruling_diff_core_lib.sarif import parse_sarif_report
 from ruling_diff_core_lib.models_and_constants import (
@@ -113,11 +110,8 @@ def run_gh_json(command: list[str]) -> dict | list:
         raise CommandError(f"Could not parse JSON from gh output: {exc}") from exc
 
 
-def run_gh_paginated_items(endpoint: str, collection: str = "") -> list[dict]:
-    command = ["gh", "api", "--paginate", endpoint]
-    if collection:
-        command.extend(["--jq", f".{collection}"])
-    output = run_command(command)
+def run_gh_paginated_items(endpoint: str) -> list[dict]:
+    output = run_command(["gh", "api", "--paginate", endpoint])
     docs = parse_json_documents(output)
     items: list[dict] = []
     for doc in docs:
@@ -209,69 +203,6 @@ def has_pvf_request(body: str) -> bool:
     return any(re.match(r"^[ \t]*/pvf(?:[ ,\t]|$)", line) for line in body.splitlines())
 
 
-@dataclass(frozen=True)
-class PvfBuild:
-    head_sha: str
-    workflow: str = "build.yml"
-    executable_artifact: str = ""
-    wait_seconds: int = 120
-
-
-def candidate_available(repository: str, build: PvfBuild) -> bool:
-    runs = run_gh_paginated_items(
-        f"repos/{repository}/actions/workflows/{build.workflow}/runs"
-        f"?head_sha={build.head_sha}&event=pull_request&per_page=10",
-        "workflow_runs",
-    )
-    # pvf-trigger currently checks the ten latest matching runs.
-    for run in runs[:10]:
-        artifacts = run_gh_paginated_items(
-            f"repos/{repository}/actions/runs/{run['id']}/artifacts?per_page=100",
-            "artifacts",
-        )
-        name = build.executable_artifact or "candidate-version"
-        if not any(item.get("name") == name and item.get("expired") is False
-                   for item in artifacts):
-            continue
-        if build.executable_artifact:
-            return True
-        with TemporaryDirectory() as directory:
-            try:
-                run_command([
-                    "gh", "run", "download", str(run["id"]), "--repo", repository,
-                    "-n", "candidate-version", "--dir", directory,
-                ])
-            except CommandError:
-                continue
-            version_file = Path(directory) / "candidate-version.txt"
-            # pvf-trigger stops at the first successfully downloaded artifact,
-            # including an invalid one; an older candidate cannot make it usable.
-            return version_file.is_file() and bool(version_file.read_text(encoding="utf-8").strip())
-    return False
-
-
-def pvf_readiness_reason(pr_number: str, repository: str, build: PvfBuild | None) -> str | None:
-    if build is None or not build.head_sha:
-        return "PVF pending: the compared PR head SHA is required before requesting PVF."
-    deadline = monotonic() + build.wait_seconds
-    while True:
-        pull = run_gh_json(["api", f"repos/{repository}/pulls/{pr_number}"])
-        if pull["head"]["sha"] != build.head_sha:
-            return "PVF pending: the PR head changed. Rerun the diff action for the current head."
-        if candidate_available(repository, build):
-            # Do not request a candidate for a head that moved while artifacts were read.
-            pull = run_gh_json(["api", f"repos/{repository}/pulls/{pr_number}"])
-            if pull["head"]["sha"] == build.head_sha:
-                return None
-            return "PVF pending: the PR head changed. Rerun the diff action for the current head."
-        remaining = deadline - monotonic()
-        if remaining <= 0:
-            return ("PVF pending: no build candidate is available for the compared PR head. "
-                    "Rerun the diff action after its Build artifact is available.")
-        logging.info("Waiting for the PVF build candidate for %s", build.head_sha)
-        sleep(min(10, remaining))
-
-
 def prepare_pvf_request(body: str, comments: list[dict]) -> str:
     already_requested = any(
         has_pvf_request(comment.get("body") or "")
@@ -287,21 +218,10 @@ def prepare_pvf_request(body: str, comments: list[dict]) -> str:
 
 def post_or_update_comment(
     pr_number: str, repository: str, body: str, *, trigger_pvf: bool = False,
-    pvf_build: PvfBuild | None = None,
 ) -> None:
     comments = run_gh_paginated_items(
         f"repos/{repository}/issues/{pr_number}/comments?per_page=100"
     )
-    prepared = prepare_pvf_request(body, comments)
-    if trigger_pvf and PVF_REQUEST in prepared:
-        reason = pvf_readiness_reason(pr_number, repository, pvf_build)
-        if reason:
-            body = body.replace(PVF_REQUEST, reason)
-        else:
-            # Another request can arrive during the bounded artifact wait.
-            comments = run_gh_paginated_items(
-                f"repos/{repository}/issues/{pr_number}/comments?per_page=100"
-            )
     comment_id = next((str(comment["id"]) for comment in comments
                        if COMMENT_MARKER in (comment.get("body") or "")), None)
     if trigger_pvf or any(

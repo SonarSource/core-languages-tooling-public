@@ -200,61 +200,10 @@ or transcoded.
 
 ## Automatic PVF requests
 
-Set `trigger-pvf: 'true'` only in repositories already onboarded to PVF.
-The default is `'false'`. When ruling issue deltas exist, the diff comment
-includes an explanation followed by a standalone `/pvf` command.
-A `negative` or `very_negative` AI opinion suppresses the command and adds:
-`Some changes need to be investigated before triggering PVF.`
-If AI review is disabled or unavailable, the opt-in request is still allowed.
+Set `trigger-pvf: 'true'` in PVF-onboarded repositories to request PVF from the
+diff comment when ruling issues change (see the `ruling-diff-comment` README).
 
-The action reads all pages of PR comments before posting. An existing valid
-command prevents another request. Later updates remove the automatic command
-and retain a hidden marker to prevent repeated requests on subsequent runs.
-The marker records a request, not a successful PVF run. Concurrent action runs
-must be serialized by the calling workflow to prevent simultaneous requests.
-
-The optional `github-token` input controls the token used to post the diff
-comment. Its default is `${{ github.token }}`. To trigger the PVF comment
-workflow, pass an existing appropriately scoped GitHub App token or PAT:
-
-```yaml
-with:
-  ruling-failed: ${{ needs.ruling.outputs.ruling-failed }}
-  trigger-pvf: 'true'
-  github-token: ${{ secrets.PVF_COMMENT_TOKEN }}
-```
-
-The token must permit PR comment writes and reactions. Configure the caller's
-secret using the repository's credential process. This input does not change
-checkout or Git push authentication. The built-in token cannot trigger the PVF
-comment workflow. Enabling the input alone does not onboard a repository.
-
-### Wait for the current head's build candidate
-
-The automatic request waits for the exact compared PR head to have a usable
-PVF candidate. This matters after `ruling-update-and-notify` pushes a new ruling
-commit: the previous head's build is not a candidate for that new head.
-
-| Input | Default | Meaning |
-|-------|---------|---------|
-| `pvf-build-workflow` | `build.yml` | The same workflow configured as `build-workflow` in `pvf-trigger` |
-| `pvf-executable-artifact` | Empty | The same executable artifact configured in `pvf-trigger`; empty uses `candidate-version` |
-| `pvf-wait-seconds` | `120` | Maximum polling wait, from `0` to `600` seconds |
-
-The comment token needs Actions read access to inspect and download candidate
-artifacts. The action checks pull-request runs for the exact head SHA, ignores
-expired artifacts, and requires nonempty `candidate-version.txt` content for the
-version model. It rechecks the PR head before adding the command.
-
-The candidate artifact must be uploaded independently of this waiting job.
-Do not enable a wait when the candidate upload depends on this job finishing.
-A caller's concurrency cancellation can also interrupt the wait. Configure the
-workflow so that the comment job can complete when a ruling commit starts a new
-build. The action does not dispatch builds or guarantee a later automatic retry.
-
-If the wait expires or the PR head changes, the diff comment says `PVF pending`
-and contains neither a new command nor a new request marker. After the build
-artifact is available, rerun `ruling-diff-comment` with the current head SHA,
-`trigger-pvf: 'true'`, the matching build settings, and the original base SHA
-that includes the ruling changes. Rerun the diff action directly: the update
-action's loop guard can skip an already generated ruling commit.
+The built-in token cannot trigger the PVF comment workflow, so also pass a GitHub
+App token or PAT allowed to write PR comments and reactions through `github-token`
+(for example `github-token: ${{ secrets.PVF_COMMENT_TOKEN }}`). It is used only to
+post the diff comment, not for checkout or push.

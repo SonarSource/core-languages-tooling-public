@@ -2,18 +2,6 @@ name: 'Ruling Diff Comment'
 description: 'Posts a human-readable summary of ruling file changes on PRs'
 
 inputs:
-  pvf-build-workflow:
-    description: 'Build workflow used by pvf-trigger to resolve the current PR head candidate'
-    required: false
-    default: 'build.yml'
-  pvf-executable-artifact:
-    description: 'Executable artifact used by pvf-trigger; empty uses candidate-version'
-    required: false
-    default: ''
-  pvf-wait-seconds:
-    description: 'Maximum wait for the current head candidate before deferring PVF (0 to 600 seconds)'
-    required: false
-    default: '120'
   trigger-pvf:
     description: 'Request PVF for ruling changes; enable only in PVF-onboarded repositories'
     required: false
@@ -51,9 +39,6 @@ runs:
       shell: bash
       env:
         GH_TOKEN: ${{ env.GH_TOKEN }}
-        PVF_BUILD_WORKFLOW: ${{ inputs.pvf-build-workflow }}
-        PVF_EXECUTABLE_ARTIFACT: ${{ inputs.pvf-executable-artifact }}
-        PVF_WAIT_SECONDS: ${{ inputs.pvf-wait-seconds }}
         TRIGGER_PVF: ${{ inputs.trigger-pvf }}
         PR_NUMBER: ${{ inputs.pr-number }}
         REPOSITORY: ${{ inputs.repository }}
@@ -69,9 +54,6 @@ runs:
           enhancer_args+=(--extra enhancer)
         fi
         uv run --project "${{ github.action_path }}" --python 3.13.17 "${enhancer_args[@]}" python "${{ github.action_path }}/ruling_diff.py" \
-          --pvf-build-workflow "$PVF_BUILD_WORKFLOW" \
-          --pvf-executable-artifact "$PVF_EXECUTABLE_ARTIFACT" \
-          --pvf-wait-seconds "$PVF_WAIT_SECONDS" \
           --trigger-pvf "$TRIGGER_PVF" \
           --pr-number "$PR_NUMBER" \
           --repository "$REPOSITORY" \
