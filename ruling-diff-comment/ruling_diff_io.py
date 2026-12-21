@@ -244,8 +244,9 @@ def candidate_available(repository: str, build: PvfBuild) -> bool:
             except CommandError:
                 continue
             version_file = Path(directory) / "candidate-version.txt"
-            if version_file.is_file() and version_file.read_text(encoding="utf-8").strip():
-                return True
+            # pvf-trigger stops at the first successfully downloaded artifact,
+            # including an invalid one; an older candidate cannot make it usable.
+            return version_file.is_file() and bool(version_file.read_text(encoding="utf-8").strip())
     return False
 
 

@@ -206,6 +206,44 @@ class AutomaticPvfTests(unittest.TestCase):
                   ]), patch.object(io, 'run_command', side_effect=download)):
                 self.assertEqual(io.candidate_available('org/repo', io.PvfBuild('updated')), bool(content))
 
+    def test_newest_invalid_version_blocks_older_valid_candidate(self):
+        for newest_content in (None, ''):
+            downloaded = []
+            def download(arguments):
+                run_id = arguments[3]
+                downloaded.append(run_id)
+                content = newest_content if run_id == '12' else 'older-valid-version'
+                if content is not None:
+                    (Path(arguments[-1]) / 'candidate-version.txt').write_text(content)
+                return ''
+            with (self.subTest(newest_content=newest_content),
+                  patch.object(io, 'run_gh_paginated_items', side_effect=[
+                      [{'id': 12}, {'id': 11}],
+                      [{'name': 'candidate-version', 'expired': False}],
+                      [{'name': 'candidate-version', 'expired': False}],
+                  ]) as listing,
+                  patch.object(io, 'run_command', side_effect=download)):
+                self.assertFalse(io.candidate_available('org/repo', io.PvfBuild('updated')))
+                self.assertEqual(downloaded, ['12'])
+                self.assertEqual(listing.call_count, 2)
+
+    def test_failed_newest_download_can_use_older_candidate(self):
+        downloaded = []
+        def download(arguments):
+            run_id = arguments[3]
+            downloaded.append(run_id)
+            if run_id == '12':
+                raise io.CommandError('artifact not available')
+            (Path(arguments[-1]) / 'candidate-version.txt').write_text('older-valid-version')
+            return ''
+        with (patch.object(io, 'run_gh_paginated_items', side_effect=[
+                  [{'id': 12}, {'id': 11}],
+                  [{'name': 'candidate-version', 'expired': False}],
+                  [{'name': 'candidate-version', 'expired': False}],
+              ]), patch.object(io, 'run_command', side_effect=download)):
+            self.assertTrue(io.candidate_available('org/repo', io.PvfBuild('updated')))
+            self.assertEqual(downloaded, ['12', '11'])
+
     def test_posting_forwards_readiness_configuration(self):
         with (patch.object(cli, 'generate_comment', return_value=io.PVF_REQUEST),
               patch.object(cli, 'post_or_update_comment') as post):
