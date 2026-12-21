@@ -135,7 +135,7 @@ def build_rule_diffs_for_file(
 ) -> list[RuleDiff]:
     """Build one rule diff per SARIF ruleId with changed findings in this ruling file."""
     try:
-        project, _ = parse_ruling_path(path, io.ruling_root)
+        project, report_filename = parse_ruling_path(path, io.ruling_root)
     except ValueError as exc:
         logging.warning("Skipping unrecognized ruling path %s: %s", path, exc)
         return []
@@ -162,5 +162,6 @@ def build_rule_diffs_for_file(
             snippets=snippets,
             is_new_file=old_report is None,
             is_deleted_file=new_report is None,
+            report_filename=report_filename,
         ))
     return rule_diffs

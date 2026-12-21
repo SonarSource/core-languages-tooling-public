@@ -91,6 +91,8 @@ def format_rule_summary(rule_diff: RuleDiff) -> str:
         f"<b>{escape(rule_diff.rule_key)}</b>{repository} on <b>{escape(rule_diff.project)}</b>",
         f"{removed} issues removed, {added} issues added",
     ]
+    if rule_diff.report_filename:
+        summary_parts.append(f"<code>{escape(rule_diff.report_filename)}</code>")
     if rule_diff.is_new_file:
         summary_parts.append("new ruling file")
     if rule_diff.is_deleted_file:

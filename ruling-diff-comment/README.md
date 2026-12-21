@@ -85,8 +85,9 @@ actual files.
 
 ### Report Comparison
 
-Each project directory contains SARIF expectation files. Their names are not
-interpreted.
+Each project directory contains SARIF expectation files. Comments display their
+filenames to distinguish reports for the same rule and project. Filenames do not
+determine rule identity or metadata selection.
 
 Each SARIF result (an entry of `runs[].results[]`) belongs to the rule named by
 its `ruleId`. A qualified ID such as `java:S100` gives the repository (`java`)

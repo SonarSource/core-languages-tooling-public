@@ -104,3 +104,4 @@ class RuleDiff:
     snippets: list[Snippet]
     is_new_file: bool
     is_deleted_file: bool
+    report_filename: str = ""

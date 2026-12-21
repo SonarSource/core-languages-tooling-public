@@ -10,6 +10,7 @@ import ruling_diff as cli
 import ruling_diff_core as core
 from ruling_diff_core_lib.sarif import parse_sarif_report
 from ruling_diff_enhancer import enhance
+from ruling_diff_enhancer.rendering import format_reviewed_comment
 from ruling_diff_enhancer.ruling_diff_inputs import prepare_inputs
 from ruling_diff_io import GitHubActionIO
 
@@ -60,6 +61,24 @@ class SarifIdentityTests(unittest.TestCase):
                 rule, = build_diffs(filename, after=sarif())
                 self.assertEqual((rule.repo, rule.rule_key, rule.project), ("", "S1125", "Akka.NET"))
         self.assertIn("<b>S1125</b> on <b>Akka.NET</b>", core.format_comment(build_diffs(after=sarif())))
+
+    def test_report_filenames_distinguish_same_rule_and_project(self):
+        filenames = ("S9999-first-net472.sarif", "unrelated-second-netstandard2.0.sarif")
+        rules = [build_diffs(filename, after=sarif())[0] for filename in filenames]
+
+        for render in (core.format_comment, lambda diffs: format_reviewed_comment(diffs, [])):
+            with self.subTest(renderer=render):
+                comment = render(rules)
+                for filename in filenames:
+                    self.assertIn(f"<code>{filename}</code>", comment)
+                self.assertNotIn("<b>S9999</b>", comment)
+                self.assertEqual([rule.rule_key for rule in rules], ["S1125", "S1125"])
+
+    def test_report_filename_is_escaped_in_plain_and_reviewed_comments(self):
+        rules = build_diffs("report-<img src=x>&.sarif", after=sarif())
+        for comment in (core.format_comment(rules), format_reviewed_comment(rules, [])):
+            self.assertIn("<code>report-&lt;img src=x&gt;&amp;.sarif</code>", comment)
+            self.assertNotIn("<img src=x>", comment)
 
     def test_qualified_rule_ids_give_repository_and_rule_key(self):
         for rule_id, expected in (
