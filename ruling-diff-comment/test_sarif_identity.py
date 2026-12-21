@@ -98,8 +98,10 @@ class SarifIdentityTests(unittest.TestCase):
 
     def test_malformed_rule_ids_are_rejected(self):
         for value in (None, "", 1, " S1125", "S1125 "):
-            with self.subTest(value=value), self.assertRaisesRegex(ValueError, "ruleId"):
-                build_diffs(after=sarif(value))
+            with self.subTest(value=value):
+                report = sarif(value)
+                with self.assertRaisesRegex(ValueError, "ruleId"):
+                    build_diffs(after=report)
 
     def test_invalid_rule_keys_are_skipped_with_a_warning(self):
         for rule_id in ("S 1125", "S1125/Bad", "python:bad+key", "java:", "a:b:S100"):
