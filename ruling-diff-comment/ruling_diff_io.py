@@ -227,16 +227,21 @@ def post_or_update_comment(
     comments = run_gh_paginated_items(
         f"repos/{repository}/issues/{pr_number}/comments?per_page=100"
     )
+    if trigger_pvf and PVF_REQUEST in body and not pvf_already_requested(comments):
+        # Refresh before posting to reduce the race with another request or ruling comment.
+        comments = run_gh_paginated_items(
+            f"repos/{repository}/issues/{pr_number}/comments?per_page=100"
+        )
+        if not pvf_already_requested(comments):
+            # Some consumers handle only newly created comments starting with /pvf.
+            run_gh_json([
+                "api", "--method", "POST", f"repos/{repository}/issues/{pr_number}/comments",
+                "-f", f"body={PVF_COMMAND}",
+            ])
+            # Persist request history only after the command POST succeeds.
+            comments.append({"body": PVF_COMMAND})
     comment_id = next((str(comment["id"]) for comment in comments
                        if COMMENT_MARKER in (comment.get("body") or "")), None)
-    if trigger_pvf and PVF_REQUEST in body and not pvf_already_requested(comments):
-        # Some consumers handle only newly created comments starting with /pvf.
-        run_gh_json([
-            "api", "--method", "POST", f"repos/{repository}/issues/{pr_number}/comments",
-            "-f", f"body={PVF_COMMAND}",
-        ])
-        # Persist request history only after the command POST succeeds.
-        comments.append({"body": PVF_COMMAND})
     if trigger_pvf or any(
         PVF_REQUESTED_MARKER in (comment.get("body") or "") for comment in comments
     ):

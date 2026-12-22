@@ -107,12 +107,10 @@ def add_enhancer_review(
 ) -> str:
     model = os.environ.get("DSPY_MODEL", "").strip()
     needs_investigation = False
-    review_received = False
     if model:
         try:
             if has_api_key():
                 reports = review_comment(comment, Path.cwd(), model=model)
-                review_received = True
                 needs_investigation = (
                     not isinstance(reports, list) or not reports
                     or any(not isinstance(report, dict) or "error" in report
@@ -121,7 +119,6 @@ def add_enhancer_review(
                 )
                 comment = format_reviewed_comment(rule_diffs, reports)
         except Exception as error:
-            needs_investigation = review_received
             logging.warning(
                 "AI ruling diff review unavailable (%s); keeping the original diff comment.",
                 type(error).__name__,

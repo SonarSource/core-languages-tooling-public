@@ -58,17 +58,23 @@ class AutomaticPvfTests(unittest.TestCase):
             self.assertIn('Some changes need to be investigated', body)
             self.assertFalse(io.has_pvf_request(body))
 
-    def test_unrenderable_reports_preserve_diff_and_suppress_pvf(self):
-        for reports in ([{}], [{'opinion': 'positive'}], None):
+    def test_renderer_failure_preserves_structured_pvf_decision(self):
+        cases = (
+            ([{'opinion': 'positive'}], False), ([{'opinion': 'neutral'}], False),
+            ([{'opinion': 'negative'}], True), ([{'opinion': 'very_negative'}], True),
+            ([{'opinion': 'neutral', 'error': {}}], True),
+            ([{}], True), ([{'opinion': 'unknown'}], True), (None, True), ([], True),
+        )
+        for reports, investigate in cases:
             with (self.subTest(reports=reports),
                   patch.dict(cli.os.environ, {'DSPY_MODEL': 'model'}),
                   patch.object(cli, 'has_api_key', return_value=True),
                   patch.object(cli, 'review_comment', return_value=reports),
-                  patch.object(cli, 'format_reviewed_comment', side_effect=ValueError('invalid report'))):
+                  patch.object(cli, 'format_reviewed_comment', side_effect=ValueError('renderer failed'))):
                 body = cli.add_enhancer_review('original', [], True)
             self.assertTrue(body.startswith('original'))
-            self.assertIn('Some changes need to be investigated', body)
-            self.assertFalse(io.has_pvf_request(body))
+            self.assertEqual('Some changes need to be investigated' in body, investigate)
+            self.assertEqual(io.has_pvf_request(body), not investigate)
 
     def test_unavailable_ai_allows_opt_in_and_default_is_unchanged(self):
         for environment in ({'DSPY_MODEL': ''}, {'DSPY_MODEL': 'model'}):
@@ -103,32 +109,58 @@ class AutomaticPvfTests(unittest.TestCase):
         for previous_body in ('previous diff', 'previous diff\n```text\n/pvf\n```'):
             existing = {'id': 42, 'body': '<!-- ruling-diff-comment -->\n' + previous_body}
             with self.subTest(previous_body=previous_body), patch.object(io, 'run_command') as run:
-                run.side_effect = [json.dumps([existing]), '{"id":43}', *('' for _ in range(6))]
+                run.side_effect = [json.dumps([existing]), json.dumps([existing]),
+                                   '{"id":43}', *('' for _ in range(6))]
                 io.post_or_update_comment('1', 'org/repo', '<!-- ruling-diff-comment -->\n' + io.PVF_REQUEST,
                                           trigger_pvf=True)
                 commands = [call.args[0] for call in run.call_args_list]
-                self.assertEqual(commands[1][2:5], ['--method', 'POST', 'repos/org/repo/issues/1/comments'])
-                command_body = commands[1][-1][5:]
+                self.assertEqual(commands[2][2:5], ['--method', 'POST', 'repos/org/repo/issues/1/comments'])
+                command_body = commands[2][-1][5:]
                 self.assertTrue(command_body.startswith('/pvf\n'))
                 self.assertNotIn(io.PVF_REQUESTED_MARKER, command_body)
-                self.assertEqual(commands[2][2:5], ['--method', 'PATCH', 'repos/org/repo/issues/comments/42'])
-                self.assertIn(io.PVF_REQUESTED_MARKER, commands[2][-1])
-                self.assertNotIn(io.PVF_REQUEST, commands[2][-1])
+                self.assertEqual(commands[3][2:5], ['--method', 'PATCH', 'repos/org/repo/issues/comments/42'])
+                self.assertIn(io.PVF_REQUESTED_MARKER, commands[3][-1])
+                self.assertNotIn(io.PVF_REQUEST, commands[3][-1])
+
+    def test_request_appearing_between_reads_prevents_duplicate_post(self):
+        latest = [
+            {'id': 42, 'body': '<!-- ruling-diff-comment --> latest diff'},
+            {'id': 43, 'body': '/pvf'},
+        ]
+        with patch.object(io, 'run_command') as run:
+            run.side_effect = ['[]', json.dumps(latest), *('' for _ in range(6))]
+            io.post_or_update_comment('1', 'org/repo', io.PVF_REQUEST, trigger_pvf=True)
+        commands = [call.args[0] for call in run.call_args_list]
+        self.assertTrue(all('--paginate' in command for command in commands[:2]))
+        self.assertEqual(commands[2][2:5], ['--method', 'PATCH', 'repos/org/repo/issues/comments/42'])
+        self.assertIn(io.PVF_REQUESTED_MARKER, commands[2][-1])
+        self.assertFalse(any(command[-1].startswith('body=/pvf') for command in commands))
+
+    def test_ruling_comment_appearing_between_reads_becomes_patch_target(self):
+        latest = [{'id': 42, 'body': '<!-- ruling-diff-comment --> latest diff'}]
+        with patch.object(io, 'run_command') as run:
+            run.side_effect = ['[]', json.dumps(latest), '{"id":43}', *('' for _ in range(6))]
+            io.post_or_update_comment('1', 'org/repo', io.PVF_REQUEST, trigger_pvf=True)
+        commands = [call.args[0] for call in run.call_args_list]
+        self.assertTrue(commands[2][-1].startswith('body=/pvf\n'))
+        self.assertEqual(commands[3][2:5], ['--method', 'PATCH', 'repos/org/repo/issues/comments/42'])
+        self.assertIn(io.PVF_REQUESTED_MARKER, commands[3][-1])
 
     def test_failed_command_post_does_not_persist_marker_and_can_retry(self):
         existing = {'id': 42, 'body': '<!-- ruling-diff-comment --> previous diff'}
         with patch.object(io, 'run_command') as run:
-            run.side_effect = [json.dumps([existing]), io.CommandError('POST failed')]
+            run.side_effect = [json.dumps([existing]), json.dumps([existing]), io.CommandError('POST failed')]
             with self.assertRaisesRegex(io.CommandError, 'POST failed'):
                 io.post_or_update_comment('1', 'org/repo', io.PVF_REQUEST, trigger_pvf=True)
-            self.assertEqual(run.call_count, 2)
+            self.assertEqual(run.call_count, 3)
             self.assertTrue(all(io.PVF_REQUESTED_MARKER not in call.args[0][-1]
                                 for call in run.call_args_list))
             run.reset_mock()
-            run.side_effect = [json.dumps([existing]), '{"id":43}', *('' for _ in range(6))]
+            run.side_effect = [json.dumps([existing]), json.dumps([existing]),
+                                   '{"id":43}', *('' for _ in range(6))]
             io.post_or_update_comment('1', 'org/repo', io.PVF_REQUEST, trigger_pvf=True)
-            self.assertTrue(run.call_args_list[1].args[0][-1].startswith('body=/pvf\n'))
-            self.assertIn(io.PVF_REQUESTED_MARKER, run.call_args_list[2].args[0][-1])
+            self.assertTrue(run.call_args_list[2].args[0][-1].startswith('body=/pvf\n'))
+            self.assertIn(io.PVF_REQUESTED_MARKER, run.call_args_list[3].args[0][-1])
 
     def test_successful_command_prevents_retry_when_ruling_patch_fails(self):
         comments = [{'id': 42, 'body': '<!-- ruling-diff-comment --> previous diff'}]
