@@ -15,6 +15,7 @@ from ruling_diff_core_lib.models_and_constants import (
 )
 
 PVF_REQUEST = "Calling PVF because of ruling changes, to get a broader view of the PR impact:\n\n/pvf"
+PVF_COMMAND = "/pvf\n\nCalling PVF because of ruling changes, to get a broader view of the PR impact."
 PVF_REQUESTED_MARKER = "<!-- ruling-pvf-requested -->"
 
 
@@ -203,15 +204,19 @@ def has_pvf_request(body: str) -> bool:
     return any(re.match(r"^[ \t]*/pvf(?:[ ,\t]|$)", line) for line in body.splitlines())
 
 
-def prepare_pvf_request(body: str, comments: list[dict]) -> str:
-    already_requested = any(
-        has_pvf_request(comment.get("body") or "")
-        or PVF_REQUESTED_MARKER in (comment.get("body") or "")
+def pvf_already_requested(comments: list[dict]) -> bool:
+    return any(
+        PVF_REQUESTED_MARKER in (comment.get("body") or "")
+        or (COMMENT_MARKER not in (comment.get("body") or "")
+            and has_pvf_request(comment.get("body") or ""))
         for comment in comments
     )
+
+
+def prepare_pvf_request(body: str, comments: list[dict]) -> str:
+    already_requested = pvf_already_requested(comments)
     if already_requested:
         body = body.replace(PVF_REQUEST, "PVF was already requested for this PR.")
-    if already_requested or PVF_REQUEST in body:
         body = f"{body}\n\n{PVF_REQUESTED_MARKER}"
     return body
 
@@ -224,6 +229,14 @@ def post_or_update_comment(
     )
     comment_id = next((str(comment["id"]) for comment in comments
                        if COMMENT_MARKER in (comment.get("body") or "")), None)
+    if trigger_pvf and PVF_REQUEST in body and not pvf_already_requested(comments):
+        # Some consumers handle only newly created comments starting with /pvf.
+        run_gh_json([
+            "api", "--method", "POST", f"repos/{repository}/issues/{pr_number}/comments",
+            "-f", f"body={PVF_COMMAND}",
+        ])
+        # Persist request history only after the command POST succeeds.
+        comments.append({"body": PVF_COMMAND})
     if trigger_pvf or any(
         PVF_REQUESTED_MARKER in (comment.get("body") or "") for comment in comments
     ):

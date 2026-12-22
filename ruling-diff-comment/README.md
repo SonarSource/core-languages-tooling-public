@@ -329,12 +329,17 @@ or transcoded.
 
 ## Automatic PVF requests
 
-Set `trigger-pvf: 'true'` in PVF-onboarded repositories to append a `/pvf`
-command to the diff comment when ruling issues change. A `negative` or
-`very_negative` AI opinion replaces it with `Some changes need to be investigated
-before triggering PVF.` A hidden marker, or any existing `/pvf` comment on the PR,
-prevents repeated requests.
+Set `trigger-pvf: 'true'` in PVF-onboarded repositories to create a separate
+comment starting with `/pvf` when ruling issues change. The default is `false`.
+A negative, missing, unknown, or malformed AI opinion requires investigation
+instead. The ruling diff and any usable review remain available.
+
+A hidden marker is saved only after the command POST succeeds. A marker or an
+existing external `/pvf` comment prevents another request. Text inside the ruling
+comment does not count as an external request. Serialize concurrent action runs
+to prevent simultaneous requests.
 
 The built-in `GITHUB_TOKEN` cannot trigger the PVF comment workflow: pass a
 GitHub App token or PAT through `GH_TOKEN`. Preview modes accept
-`--trigger-pvf true` and show the request without reading PR comments.
+`--trigger-pvf true` and show the proposed request without reading or posting
+PR comments.

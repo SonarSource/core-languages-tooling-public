@@ -200,10 +200,10 @@ or transcoded.
 
 ## Automatic PVF requests
 
-Set `trigger-pvf: 'true'` in PVF-onboarded repositories to request PVF from the
-diff comment when ruling issues change (see the `ruling-diff-comment` README).
+Set `trigger-pvf: 'true'` in PVF-onboarded repositories to create a separate
+`/pvf` comment when ruling issues change (see the `ruling-diff-comment` README).
 
 The built-in token cannot trigger the PVF comment workflow, so also pass a GitHub
 App token or PAT allowed to write PR comments and reactions through `github-token`
 (for example `github-token: ${{ secrets.PVF_COMMENT_TOKEN }}`). It is used only to
-post the diff comment, not for checkout or push.
+post the ruling and PVF comments, not for checkout or push.
