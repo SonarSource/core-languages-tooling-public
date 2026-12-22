@@ -115,7 +115,7 @@ def add_enhancer_review(
                 review_received = True
                 needs_investigation = (
                     not isinstance(reports, list) or not reports
-                    or any(not isinstance(report, dict)
+                    or any(not isinstance(report, dict) or "error" in report
                            or report.get("opinion") not in ("neutral", "positive")
                            for report in reports)
                 )

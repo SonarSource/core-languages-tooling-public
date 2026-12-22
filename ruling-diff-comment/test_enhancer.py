@@ -395,6 +395,32 @@ class CommentIntegrationTests(unittest.TestCase):
         )]
         self.comment = core.format_comment(self.rule_diffs)
 
+    def test_invalid_model_opinion_normalization_suppresses_pvf(self) -> None:
+        for opinion in (None, "unsupported"):
+            response = review_data()
+            if opinion is None:
+                del response["opinion"]
+            else:
+                response["opinion"] = opinion
+            with tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                write_metadata(root)
+                with (
+                    self.subTest(opinion=opinion),
+                    patch.dict(cli.os.environ, {
+                        "DSPY_MODEL": "gpt-4.1", "PORTKEY_API_KEY": "test-key",
+                    }),
+                    patch.object(cli.Path, "cwd", return_value=root),
+                    patch.object(enhance, "create_predictor", return_value=Mock(return_value=response)) as create,
+                ):
+                    body = cli.add_enhancer_review(self.comment, self.rule_diffs, True)
+                create.assert_called_once()
+            self.assertIn("Automated review unavailable for this rule (ValidationError)", body)
+            self.assertIn("Invalid response fields: opinion", body)
+            self.assertIn("Some changes need to be investigated before triggering PVF.", body)
+            self.assertNotIn(cli.PVF_REQUEST, body)
+            self.assertIn("## Rule overview", body)
+
     def test_no_matching_key_or_model_keeps_comment_without_calling_enhancer(self) -> None:
         for environment in (
             {}, {"PORTKEY_API_KEY": "test-key"}, {"DSPY_MODEL": "gpt-4.1"},

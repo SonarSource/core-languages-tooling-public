@@ -44,6 +44,20 @@ class AutomaticPvfTests(unittest.TestCase):
             self.assertIn('Some changes need to be investigated', body)
             self.assertFalse(io.has_pvf_request(body))
 
+    def test_failed_normalized_review_suppresses_pvf_and_keeps_review(self):
+        for error in ({'type': 'ValidationError'}, {}, None):
+            with (self.subTest(error=error),
+                  patch.dict(cli.os.environ, {'DSPY_MODEL': 'model'}),
+                  patch.object(cli, 'has_api_key', return_value=True),
+                  patch.object(cli, 'review_comment', return_value=[{
+                      'opinion': 'neutral', 'error': error,
+                  }]),
+                  patch.object(cli, 'format_reviewed_comment', return_value='failed review details')):
+                body = cli.add_enhancer_review('original', [], True)
+            self.assertTrue(body.startswith('failed review details'))
+            self.assertIn('Some changes need to be investigated', body)
+            self.assertFalse(io.has_pvf_request(body))
+
     def test_unrenderable_reports_preserve_diff_and_suppress_pvf(self):
         for reports in ([{}], [{'opinion': 'positive'}], None):
             with (self.subTest(reports=reports),
